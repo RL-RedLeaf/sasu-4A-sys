@@ -1,0 +1,40 @@
+# 依赖与构建产物
+node_modules/
+dist/
+*.tsbuildinfo
+coverage/
+.gradle/
+**/build/
+*.class
+*.jar
+
+# 本地配置与密钥：只提交 .env.example
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+
+# 运行期产物
+*.log
+logs/
+tmp/
+dumps/
+output/
+
+# ★ 真实学校数据：参考包内含教职工/家长通讯录，禁止入库、禁止外传
+ref/
+*.xlsx
+*.xls
+
+# 本地数据库与测试残留
+*.sqlite
+*.db
+.pgdata/
+
+# 编辑器与系统
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
