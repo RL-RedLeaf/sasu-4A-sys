@@ -9,6 +9,7 @@
     "start": "node dist/src/main.js",
     "dev": "tsx watch src/main.ts",
     "db:migrate": "tsx scripts/migrate.ts",
+    "e2e:ticket": "node --import tsx scripts/e2e-ticket.ts",
     "test": "node --import tsx --test \"tests/*.test.ts\""
   },
   "dependencies": {
