@@ -2,7 +2,7 @@
 
 为 SASU 建设统一身份认证系统（4A：认证 / 账号 / 授权 / 审计）。
 
-**当前阶段**：Phase 1 第一批代码已落地（2026-11-20），并按 Keycloak 边界完成第一轮重构：broker 只做身份目录、身份源 connector 与策略判定，不再签发 JWT、不再维护第二套会话。Keycloak 26.x 负责登录、会话和 RS256 token；`keycloak-spi/` 已用 JDK 17 + Gradle 8.11.1 编译通过。`npm test` 70 条全过；Keycloak 26.0.7 已在本机临时 H2 上完成真实登录、认领码、身份切换和 Admin 会话终止联调，realm 可从 `keycloak/realm/sasu-realm.json` 导入。钉钉 connector（扫码/免登/事件）的钉钉外部调用全部 mock、**未真实联调**；扫码/免登已接一次性登录票证与 Keycloak `sasu-ticket` authenticator（SPI 编译 + realm 导入已核对，浏览器端到端未跑），`DINGTALK_ENABLED=false` 默认关闭；CAS / 微信真实运行时仍未联调；Docker 未安装，Keycloak 运行时不需要 Docker 也能验证。
+**当前阶段**：Phase 1 第一批代码已落地（2026-11-20），并按 Keycloak 边界完成第一轮重构：broker 只做身份目录、身份源 connector 与策略判定，不再签发 JWT、不再维护第二套会话。Keycloak 26.x 负责登录、会话和 RS256 token；`keycloak-spi/` 已用 JDK 17 + Gradle 8.11.1 编译通过。`npm test` 71 条全过；Keycloak 26.0.7 已在本机临时 H2 上完成真实登录、认领码、身份切换、Admin 会话终止和**一次性票证登录 E2E**（`npm run e2e:ticket`），realm 可从 `keycloak/realm/sasu-realm.json` 导入。钉钉 connector（扫码/免登/事件）的钉钉外部调用全部 mock、**未真实联调**；扫码/免登已接一次性登录票证与 Keycloak `sasu-ticket` authenticator，`DINGTALK_ENABLED=false` 默认关闭；CAS / 微信真实运行时仍未联调；Docker 未安装，Keycloak 运行时不需要 Docker 也能验证。
 
 ---
 

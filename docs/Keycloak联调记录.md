@@ -45,6 +45,33 @@ Copy-Item keycloak-spi\build\libs\sasu-keycloak-spi-0.1.0.jar "<KEYCLOAK_HOME>\p
 | realm 导入 | 独立 H2 执行 148 个 change set 成功；`realm=sasu`、`loginTheme=sasu`、`browserFlow=sasu-browser`、TTL=300 |
 | realm 导入（票证版） | 新 jar 注册 `sasu-ticket` 后再次导入成功；`sasu-browser forms` 为 `sasu-ticket` → `sasu-login` → `sasu-persona-selector` |
 
+### 2.1 票证登录 E2E（2026-11-20）
+
+命令：`npm run e2e:ticket`。脚本用 `tests/helpers.ts` 的 PGlite harness 在
+`127.0.0.1:18080` 起 broker，把 Keycloak 26.0.7 复制到 `%TEMP%\sasu-e2e-<随机>`，
+导入 realm 后以 `start-dev --http-port=8081 --optimized` 启动；所有请求使用 public
+client 的 S256 PKCE，不访问外网。成功时删除临时目录，失败时保留供诊断。
+
+| 用例 | 期望 | 实际 | 结论 |
+|---|---|---|---|
+| 单 persona 教师凭 ticket | 302 到 `redirect_uri`，换 token 后 `sub=person_id`、`active_persona=staff`、无 `current_student_id` | 通过；16/16 断言全过 | PASS |
+| 同一 ticket 第二次使用 | 停在登录页错误，不签发 code | 200 登录页，显示“登录票证无效或已过期” | PASS |
+| 过期 ticket | 停在登录页错误，不签发 code | 200 登录页，无 code | PASS |
+| 不带 `sasu_ticket` | 普通登录页 200；手机号 + 密码可完成登录 | 200 表单；密码登录 302 拿 code，token `sub` 正确 | PASS |
+| 教师兼家长 ticket | 出现 persona 选择页，选择后签发对应身份 | 200 + staff/guardian 两项；选 staff 后 token `active_persona=staff` | PASS |
+| 家长 persona | 选择 guardian 后进入孩子选择或单孩子自动完成 | 单孩子自动完成，token `active_persona=guardian` 且 `current_student_id` 正确 | PASS |
+| 日志明文 | Keycloak 控制台/文件日志不含 `sasu_ticket` 明文 | 0 次 | PASS |
+
+`sasu-ticket` 保持 **REQUIRED + 无票 `context.success()`**：实测无票时会继续进入
+`sasu-login`，没有提前结束 forms 子流，因此本轮未改语义。兑换失败统一回登录页错误，
+未出现 500 或身份存在性泄露。
+
+**日志观察**：Keycloak 26.0.7 默认控制台与 `data/log` 未打印 `sasu_ticket` 查询参数。
+这不等于代理层安全；部署必须让反向代理 access log 与 Keycloak 自身访问日志对
+`sasu_ticket` 脱敏或不记录（例如 nginx `map $arg_sasu_ticket $sasu_redacted { default "[REDACTED]"; }`
+后重写 `$request`，或在网关直接丢弃该参数）。60 秒 TTL + 单次消费只是纵深防御，
+不能替代日志治理。
+
 `aud` 最初只有 `account`，通过 `sasu-claims` scope 的 audience mapper 加入
 `sasu-portal` 后，access token 的 `aud` 同时包含 `sasu-portal` 与 `account`。
 
@@ -61,7 +88,7 @@ Copy-Item keycloak-spi\build\libs\sasu-keycloak-spi-0.1.0.jar "<KEYCLOAK_HOME>\p
 ## 4. 尚未覆盖
 
 - 钉钉扫码、钉钉免登、钉钉通讯录事件：**未联调**；
-- 票证的浏览器端到端登录：**未做脚本化请求**；本轮只完成 broker mock、SPI 编译和 realm 导入；
+- 票证的浏览器端到端登录：**已跑脚本化 E2E**（见 §2.1）；真实浏览器 UI 与代理链路仍未实测；
 - 微信扫码/微信内免密：本期 `WECHAT_ENABLED=false`，只保留 broker `wechat` 接入点和数据模型；
 - CAS 门面：未启动；
 - PostgreSQL 生产库、Redis、mTLS/零信任网关：未在本机验证；
