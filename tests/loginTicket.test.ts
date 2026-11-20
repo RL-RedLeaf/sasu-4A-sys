@@ -8,19 +8,16 @@ import { createHash } from "node:crypto";
 let h: TestHarness;
 let app: ReturnType<typeof buildApp>;
 let loginTickets: LoginTicketService;
-let now: number;
 
 before(async () => {
   h = await harness({
     keycloakLoginUrl: "https://sso.test.invalid/realms/sasu/protocol/openid-connect/auth?sasu_ticket={sasu_ticket}",
   });
-  now = Date.parse("2026-11-20T12:00:00Z");
   loginTickets = new LoginTicketService({
     db: h.guarded,
     rawDb: h.raw,
     config: h.config,
     databaseRole: h.config.databaseRole,
-    now: () => now,
   });
   app = buildApp({
     config: h.config,
@@ -84,11 +81,17 @@ test("登录票证二次 redeem 返回 410，不泄露账号存在性", async ()
 
 test("登录票证过期拒绝", async () => {
   const ticket = await issueTeacherTicket();
-  now += 61_000;
+  const raw = await h.raw.raw();
+  await raw.query(
+    `update login_ticket
+        set created_at = now() - interval '61 seconds',
+            expires_at = now() - interval '1 second'
+      where ticket_hash = $1`,
+    [createHash("sha256").update(ticket).digest("hex")],
+  );
   const expired = await redeem(ticket);
   assert.equal(expired.statusCode, 410);
   assert.equal(expired.json().code, "LOGIN_TICKET_INVALID");
-  now -= 61_000;
 });
 
 test("数据库拒绝超过 60 秒的登录票证", async () => {

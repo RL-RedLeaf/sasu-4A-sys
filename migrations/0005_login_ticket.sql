@@ -37,8 +37,7 @@ grant insert on login_ticket to sasu_app;
 -- 兑换发生在租户上下文之外：应用角色只能通过该函数按随机哈希消费一行，
 -- 不能直接跨租户读写表。函数归迁移 owner 所有，因此可绕过 RLS。
 create function redeem_login_ticket(
-  p_ticket_hash text,
-  p_now timestamptz
+  p_ticket_hash text
 ) returns table (
   status text,
   source_system text,
@@ -55,10 +54,10 @@ declare
   redeemed login_ticket%rowtype;
 begin
   update login_ticket lt
-     set used_at = p_now
+     set used_at = now()
    where lt.ticket_hash = p_ticket_hash
      and lt.used_at is null
-     and lt.expires_at > p_now
+     and lt.expires_at > now()
   returning * into redeemed;
 
   if found then
@@ -96,5 +95,5 @@ begin
 end;
 $$;
 
-revoke all on function redeem_login_ticket(text, timestamptz) from public;
-grant execute on function redeem_login_ticket(text, timestamptz) to sasu_app;
+revoke all on function redeem_login_ticket(text) from public;
+grant execute on function redeem_login_ticket(text) to sasu_app;

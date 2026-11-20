@@ -43,7 +43,6 @@ export class LoginTicketService {
     rawDb: Database;
     config: AppConfig;
     databaseRole?: string;
-    now?: () => number;
   };
 
   constructor(deps: {
@@ -51,7 +50,6 @@ export class LoginTicketService {
     rawDb: Database;
     config: AppConfig;
     databaseRole?: string;
-    now?: () => number;
   }) {
     this.deps = deps;
   }
@@ -60,8 +58,6 @@ export class LoginTicketService {
     if (!input.sourceSystem.trim()) throw new AppError("BAD_REQUEST", 400, "sourceSystem is required");
     const ticket = randomBytes(32).toString("base64url");
     const ticketHash = this.hash(ticket);
-    const createdAt = new Date(this.now());
-    const expiresAt = new Date(createdAt.getTime() + 60_000);
 
     const audit = (tx: Parameters<Parameters<GuardedDatabase["transaction"]>[0]>[0]) =>
       writeAudit(tx, this.deps.config.tenantId, {
@@ -89,14 +85,12 @@ export class LoginTicketService {
         await tx.query(
           `insert into login_ticket
              (source_system, ticket_hash, person_id, tenant_id, expires_at, used_at, created_at)
-           values ($1, $2, $3, $4, $5::timestamptz, null, $6::timestamptz)`,
+           values ($1, $2, $3, $4, now() + interval '60 seconds', null, now())`,
           [
             input.sourceSystem,
             ticketHash,
             input.personId.toLowerCase(),
             this.deps.config.tenantId,
-            expiresAt,
-            createdAt,
           ],
         );
 
@@ -114,8 +108,8 @@ export class LoginTicketService {
       await tx.query(`set local role ${this.databaseRole()}`);
       const rows = await tx.query<TicketRow>(
         `select status, source_system, person_id, tenant_id, expires_at, used_at
-           from redeem_login_ticket($1, $2::timestamptz)`,
-        [ticketHash, new Date(this.now())],
+           from redeem_login_ticket($1)`,
+        [ticketHash],
       );
       const row = rows[0];
       if (!row || row.status === "not_found") return null;
@@ -180,10 +174,6 @@ export class LoginTicketService {
 
     if (!outcome) throw this.invalid();
     return outcome;
-  }
-
-  private now(): number {
-    return this.deps.now?.() ?? Date.now();
   }
 
   private hash(ticket: string): string {
