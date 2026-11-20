@@ -1,0 +1,55 @@
+import { loadConfig } from "./config.ts";
+import { GuardedDatabase } from "./store/db.ts";
+import { PgDatabase } from "./store/pgDatabase.ts";
+import { RateLimiter } from "./service/rateLimiter.ts";
+import { IdentityDirectory } from "./service/identityDirectory.ts";
+import { LogoutService } from "./service/logoutService.ts";
+import { buildApp } from "./http/appFactory.ts";
+import { KeycloakTokenVerifier } from "./keycloak/tokenVerifier.ts";
+import { KeycloakAdminClient } from "./keycloak/adminClient.ts";
+
+const config = loadConfig();
+if (!config.databaseUrl) throw new Error("DATABASE_URL is required");
+
+if (config.internalApiToken.length < 32) {
+  throw new Error("INTERNAL_API_TOKEN must be at least 32 characters");
+}
+
+const pg = new PgDatabase(config.databaseUrl);
+const db = new GuardedDatabase(pg, config.databaseRole);
+const verifier = KeycloakTokenVerifier.withRemoteJwks({
+  issuer: config.keycloakIssuer,
+  audience: config.keycloakAudience,
+  jwksUrl: config.keycloakJwksUrl,
+  maxAccessTokenTtlSeconds: config.accessTokenTtlSeconds,
+});
+const directory = new IdentityDirectory({
+  db,
+  config,
+  limiter: new RateLimiter(),
+});
+const keycloak = new KeycloakAdminClient({
+  adminBaseUrl: config.keycloakAdminBaseUrl,
+  tokenUrl: `${config.keycloakIssuer.replace(/\/+$/, "")}/protocol/openid-connect/token`,
+  clientId: config.keycloakAdminClientId,
+  clientSecret: config.keycloakAdminClientSecret,
+});
+const logout = new LogoutService({
+  db,
+  verifier,
+  keycloak,
+  tenantId: config.tenantId,
+  accessTokenTtlSeconds: config.accessTokenTtlSeconds,
+});
+const app = buildApp({ config, directory, logout, verifier, db });
+
+const port = Number.parseInt(process.env.PORT ?? "8080", 10);
+await app.listen({ port, host: "0.0.0.0" });
+
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.on(signal, async () => {
+    await app.close();
+    await pg.close();
+    process.exit(0);
+  });
+}
