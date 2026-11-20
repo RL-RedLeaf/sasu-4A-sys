@@ -52,6 +52,7 @@ $env:GRADLE_USER_HOME="$env:TEMP\sasu-gradle-home"
 | `src/keycloak/` | `tokenVerifier`（Keycloak JWKS + RS256 + claims）与 `adminClient`（Admin API 终止会话） |
 | `src/service/` | `identityDirectory`（目录、认领码、密码校验、persona/孩子策略）、`logoutService`（委托 Keycloak）、审计、限流 |
 | `src/http/appFactory.ts` | 公开路由只接受 Keycloak bearer token；`/internal/keycloak/*` 需要 `X-Sasu-Internal-Token`，token 不放 URL |
+| `src/broker/connectors/` | 身份源 connector 接口与实现（`dingtalk/` 首个，`wechat/` 延后）；**只有这一层认识 `corpId`/`unionId`/`openid`**，核心目录/策略层不得依赖单一来源 |
 | `keycloak-spi/` | Keycloak 26.x UserStorageProvider、UserQueryProvider、登录/persona authenticator、claims mapper、realm switch endpoint；只做 SPI，不 fork Keycloak |
 | `keycloak/realm/` | 已清洗的 `sasu` realm 导出；broker URL、内部 token、Admin client secret 用环境占位符，不能写入真实值 |
 | `tests/` | `http` / `auth` / `logout` / `tenancy` / `concurrency` / `domain` / `keycloakAdmin` 七组；`support/fixtures.ts` 是唯一测试数据源，全为虚构值 |
@@ -82,7 +83,7 @@ $env:GRADLE_USER_HOME="$env:TEMP\sasu-gradle-home"
 |---|---|---|
 | 1 | `README.md`「已确定的关键决策」 | 11 条已拍板结论（决策 9 身份选择、10 微信延后、11 Keycloak 唯一会话权威），最高优先级 |
 | 2 | `docs/登录与账号设计.md` | 账号模型、首次登录/认领码、生命周期、边界与"明确不做" |
-| 3 | `docs/统一身份认证平台调研报告.md` §6 架构 / §7 账号模型 / §8 sasu-broker / §9 零信任 | 组件职责与分层，代码结构照此实现 |
+| 3 | `docs/统一身份认证平台调研报告.md` §6 架构 / §7 账号模型 / §8 身份源适配层 / §9 零信任 | 组件职责与分层，代码结构照此实现 |
 | 4 | `docs/phase0/05-统一接入规范（草案）.md` §3 登出、§4.4 禁止事项 | 协议与登出的验收口径 |
 | 5 | `docs/phase0/04-验收用例与实测记录表.md` | AC-01…AC-07，改动前先看会破坏哪条 |
 | 6 | `docs/phase0/03-合规基线确认单.md` | 合规现状（C-01…C-07） |
@@ -95,6 +96,7 @@ $env:GRADLE_USER_HOME="$env:TEMP\sasu-gradle-home"
 - `external_identity` 唯一键是四位组 `(source_system, id_type, external_scope, external_id_norm)`；钉钉固定落两行（`user_id` + `corpId`、`union_id` + `app_scope`）。
 - 鉴权只认**当前会话的 persona**，不得把多 persona 权限拼成"超级身份"，不得由应用自行切换身份。
 - 所有查询强制带 `tenant_id`；`corpId` 只能从 token 取，**不信任前端传参**。
+- 身份源差异只允许出现在 `src/broker/connectors/`；核心目录/策略层只认 `external_identity` 四位组，**不得出现 `corpId`/`unionId`/`openid` 等单一来源字段**。钉钉与微信同层，先做钉钉只是排期，不是架构特权。
 - 手机号只存 `phone_hash` + 脱敏串，禁止明文当查询键；**禁止运行期按手机号自动匹配/合并**（二次放号会直接导致账号被接管）。唯一例外：导入期同一手机号归并为同一 `person`，必须留 `source_batch_id` 与人工复核记录，且不得据此合并两个已有账号。
 - 首次进入只允许「一次性认领码」（短信实现默认关闭，见 `docs/登录与账号设计.md` §11.2）。**不得**用「姓名 + 手机号」或「学号 + 证件后 4 位」做首次绑定——家长姓名全空、学号实为班内序号，两条路在真实数据上都不成立。
 - 空值用 `NULL`，不用空字符串——空串会污染唯一索引，导入层就要拦住。
@@ -117,7 +119,7 @@ $env:GRADLE_USER_HOME="$env:TEMP\sasu-gradle-home"
 | 部分 | 实现 | 说明 |
 |---|---|---|
 | 核心 IdP | Keycloak 26.x | OIDC/SAML 签发 + 唯一会话权威；只做**扩展（SPI）**，不要 fork 改源码 |
-| 钉钉适配层 | 自研 `sasu-broker`，Node 20+ | 分层照报告 §8.1：接入 / 渠道适配 / 身份归一 / 协议输出 / 同步 / 审计；入口 `/auth/dingtalk/{scan,freeLogin,sns}`、`/callback/dingtalk/stream` |
+| 身份源适配层 | 自研 `sasu-broker`，Node 20+ | 核心（目录/策略/审计）与来源无关；connector 层实现 `connectors/dingtalk`（首个，认证 + 通讯录/家校 + 事件 + 免登）与 `connectors/wechat`（延后，仅认证）；入口 `/auth/dingtalk/{scan,freeLogin,sns}`、`/callback/dingtalk/stream` |
 | CAS 门面 | Apereo CAS 7（Gradle overlay） | 仅当存量 CAS 系统 > 5 个才引入 |
 | 目录库 + 审计 | PostgreSQL 15+ | 表结构见报告 §7.2 |
 | 缓存/去重 | Redis | state、限流、事件去重 |

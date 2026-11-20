@@ -14,7 +14,7 @@
 |---|---|
 | [给老师的项目说明](docs/给老师的项目说明.md) | **给学校看的简版**：要做什么、为什么这么做、需要学校支持什么（不含技术细节） |
 | [用户流程说明（请老师审阅）](docs/用户流程说明-待审阅.md) | **给学校审阅的流程稿**：从发号到毕业的完整用户旅程，含 9 项学校决策（第 4、9 项已答复） |
-| [统一身份认证平台调研报告](docs/统一身份认证平台调研报告.md) | 架构选型、身份模型、钉钉适配层、单点登出分层、合规定级、路线图 |
+| [统一身份认证平台调研报告](docs/统一身份认证平台调研报告.md) | 架构选型、身份模型、身份源适配层（钉钉/微信 connector）、单点登出分层、合规定级、路线图 |
 | [登录与账号设计](docs/登录与账号设计.md) | 技术版设计：手机号登录、认领码发放、多孩/教师兼家长处理、生命周期、审计清单 |
 | [Keycloak 联调记录](docs/Keycloak联调记录.md) | 2026-11-20 真实 Keycloak 26.0.7 的工具链、验证矩阵、realm 导入与未覆盖边界 |
 
@@ -36,7 +36,7 @@
 
 | # | 决策 | 结论 |
 |---|---|---|
-| 1 | 架构主线 | 钉钉只作身份源，中间加标准协议 IdP（**已定 Keycloak 26.x**）+ 自研钉钉适配层；CAS 门面按存量 CAS 数量条件引入 |
+| 1 | 架构主线 | 钉钉只作身份源，中间加标准协议 IdP（**已定 Keycloak 26.x**）+ 自研**身份源适配层**（首个 connector 为钉钉；微信同层、延后）；CAS 门面按存量 CAS 数量条件引入 |
 | 2 | 账号主键 | 内部 `person_id`（UUIDv7）。**禁止**用手机号、姓名、学号、钉钉 ID 做主键 |
 | 3 | 身份模型 | 1 Person / 1 Account / N Persona；一个家长多孩用多条关系，不是多个账号 |
 | 4 | 单点登出 | 按 L1–L5 分层验收，逐应用标注"最大残留秒数"，不接受"支持单点登出" |
@@ -65,7 +65,7 @@
 |---|---|---|
 | JDK | 17 或 21 | Keycloak 26 与 Apereo CAS 7 均要求 17+ |
 | Gradle | 8.x | 构建 CAS overlay / Keycloak 扩展 |
-| Node.js | 20+ | 钉钉适配层与验证脚本 |
+| Node.js | 20+ | 身份源适配层（broker）与验证脚本 |
 | PostgreSQL | 15+ | 目录库与审计 |
 | Docker | 可选但推荐 | 本地复现环境；生产建议容器化 |
 
@@ -115,7 +115,8 @@ npm test          # 不需要 Docker / 真实数据库
 - `active_persona` / `current_student_id` 来自当前 Keycloak 会话 notes，应用不得自行拼接；
 - 登出由 Keycloak `end_session_endpoint` 或 Admin API 完成；broker 只记录实测残留，不伪造本地撤销；
 - 身份切换由 `POST /realms/sasu/sasu/switch-persona` 写回当前 Keycloak 会话，客户端用 refresh token 取新 access token；旧 token 的残留上限仍是 access TTL；
-- 微信本期 `WECHAT_ENABLED=false`，以后作为 broker 的 `wechat` connector 接入，最终仍由 Keycloak 签发会话，不另建 IdP。
+- 微信本期 `WECHAT_ENABLED=false`，以后作为 broker 的 `wechat` connector 接入，最终仍由 Keycloak 签发会话，不另建 IdP;
+- **钉钉与微信同属身份源 connector**：connector 层才认识 `corpId`/`unionId`/`openid`；核心目录与策略层只认 `external_identity` 四位组，不得出现任何单一来源的专有字段。
 
 ---
 
