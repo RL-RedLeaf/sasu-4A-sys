@@ -24,6 +24,12 @@ export interface AppConfig {
   claimTtlDays: number;
   smsEnabled: boolean;
   wechatEnabled: boolean;
+  dingtalkEnabled: boolean;
+  dingtalkCorpId: string;
+  dingtalkClientId: string;
+  dingtalkClientSecret: string;
+  dingtalkRedirectUrl: string;
+  dingtalkApiBaseUrl: string;
   personaSwitchEnabled: boolean;
   parentPortalEnabled: boolean;
   /** 学校已答复"登录后由用户选择身份"，因此默认必须为空。 */
@@ -87,6 +93,21 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     );
   }
 
+  const dingtalkEnabled = bool(env.DINGTALK_ENABLED, false);
+  const dingtalkClientId = env.DINGTALK_CLIENT_ID?.trim() ?? "";
+  const dingtalkClientSecret = env.DINGTALK_CLIENT_SECRET?.trim() ?? "";
+  const dingtalkCorpId = env.DINGTALK_CORP_ID?.trim() ?? "";
+  const dingtalkRedirectUrl = env.DINGTALK_REDIRECT_URL?.trim() ?? "";
+  if (
+    dingtalkEnabled &&
+    (!dingtalkClientId || !dingtalkClientSecret || !dingtalkCorpId || !dingtalkRedirectUrl)
+  ) {
+    throw new Error(
+      "DINGTALK_CLIENT_ID, DINGTALK_CLIENT_SECRET, DINGTALK_CORP_ID and " +
+        "DINGTALK_REDIRECT_URL are required when DINGTALK_ENABLED=true",
+    );
+  }
+
   return {
     tenantId: env.TENANT_ID ?? DEMO_TENANT_ID,
     databaseUrl: env.DATABASE_URL ?? "",
@@ -103,6 +124,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     claimTtlDays: int(env.CLAIM_TTL_DAYS, 30),
     smsEnabled: bool(env.SMS_ENABLED, false),
     wechatEnabled: bool(env.WECHAT_ENABLED, false),
+    dingtalkEnabled,
+    dingtalkCorpId,
+    dingtalkClientId,
+    dingtalkClientSecret,
+    dingtalkRedirectUrl,
+    dingtalkApiBaseUrl: env.DINGTALK_API_BASE_URL?.trim() || "https://api.dingtalk.com",
     personaSwitchEnabled: bool(env.FEATURE_PERSONA_SWITCH, true),
     parentPortalEnabled: bool(env.FEATURE_PARENT_PORTAL, true),
     defaultPersona: null,

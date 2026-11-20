@@ -83,10 +83,11 @@ Phase 0 出口清单确认后进入 **Phase 1 编码**，技术验证并入 Phas
 | `src/domain/` | UUIDv7、手机号归一与 `phone_hash`、认领码、密码策略（纯函数） |
 | `src/store/` | 租户强制的数据访问层；应用角色 `sasu_app` 受 RLS 约束 |
 | `src/keycloak/` | Keycloak JWKS/RS256 验签、Admin API 会话终止；**没有任何本地签名密钥** |
-| `src/service/` | 身份目录、认领码、密码校验、persona/孩子策略、登出编排、审计、限流 |
-| `src/http/` | Fastify 路由：`/me`、`/me/children`、受保护示例资源，以及供 Keycloak SPI 调用的 `/internal/keycloak/*` |
+| `src/service/` | 身份目录、外部身份四元组解析、认领码、密码校验、persona/孩子策略、登出编排、审计、限流 |
+| `src/http/` | Fastify 路由：`/me`、`/me/children`、受保护示例资源、钉钉扫码/免登/事件边界，以及供 Keycloak SPI 调用的 `/internal/keycloak/*` |
 | `keycloak-spi/` | Keycloak 26.x 扩展：UserStorageProvider、persona/孩子选择 authenticator、claims mapper |
 | `keycloak/realm/` | 可导入的 `sasu` realm（认证流、`sasu-claims` scope、Admin service account）；敏感值用 `${SASU_*}` 占位符 |
+| `src/broker/connectors/` | 身份源 connector：钉钉扫码、工作台免登、事件幂等、应用 token 缓存与专有标识转换；微信只保留同层接入点 |
 | `tests/` | `node:test` + PGlite，覆盖 AC-01 越权、AC-06 换号、租户隔离、Keycloak token 验证与登出委托 |
 
 ```powershell

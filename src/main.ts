@@ -5,6 +5,14 @@ import { RateLimiter } from "./service/rateLimiter.ts";
 import { IdentityDirectory } from "./service/identityDirectory.ts";
 import { LogoutService } from "./service/logoutService.ts";
 import { buildApp } from "./http/appFactory.ts";
+import { ExternalIdentityDirectory } from "./service/externalIdentityDirectory.ts";
+import { DingtalkAppTokenClient } from "./broker/connectors/dingtalk/tokenClient.ts";
+import { DingtalkHttpJsonFetch } from "./broker/connectors/dingtalk/httpJsonFetch.ts";
+import { DingtalkIdentityResolver } from "./broker/connectors/dingtalk/identityResolver.ts";
+import { DingtalkScanService } from "./broker/connectors/dingtalk/scanService.ts";
+import { DingtalkFreeLoginService } from "./broker/connectors/dingtalk/freeLoginService.ts";
+import { DingtalkStreamEventService } from "./broker/connectors/dingtalk/streamEventService.ts";
+import { MemoryAuthStateStore } from "./broker/connectors/dingtalk/memoryAuthStateStore.ts";
 import { KeycloakTokenVerifier } from "./keycloak/tokenVerifier.ts";
 import { KeycloakAdminClient } from "./keycloak/adminClient.ts";
 
@@ -41,7 +49,56 @@ const logout = new LogoutService({
   tenantId: config.tenantId,
   accessTokenTtlSeconds: config.accessTokenTtlSeconds,
 });
-const app = buildApp({ config, directory, logout, verifier, db });
+const app = buildApp({
+  config,
+  directory,
+  logout,
+  verifier,
+  db,
+  ...(config.dingtalkEnabled
+    ? (() => {
+        const dingtalkFetch = new DingtalkHttpJsonFetch();
+        const appToken = new DingtalkAppTokenClient({
+          clientId: config.dingtalkClientId,
+          clientSecret: config.dingtalkClientSecret,
+          apiBaseUrl: config.dingtalkApiBaseUrl,
+          fetch: dingtalkFetch,
+        });
+        const externalDirectory = new ExternalIdentityDirectory({ db, config });
+        const resolver = new DingtalkIdentityResolver({
+          directory: externalDirectory,
+          config: {
+            clientId: config.dingtalkClientId,
+            corpId: config.dingtalkCorpId,
+            appToken,
+            fetch: dingtalkFetch,
+          },
+        });
+        const dingtalkScan = new DingtalkScanService({
+          config: {
+            clientId: config.dingtalkClientId,
+            clientSecret: config.dingtalkClientSecret,
+            corpId: config.dingtalkCorpId,
+            redirectUrl: config.dingtalkRedirectUrl,
+            stateTtlSeconds: 300,
+          },
+          fetch: dingtalkFetch,
+          stateStore: new MemoryAuthStateStore(),
+          resolver,
+        });
+        const dingtalkFreeLogin = new DingtalkFreeLoginService({
+          config: {
+            corpId: config.dingtalkCorpId,
+            appToken,
+            fetch: dingtalkFetch,
+          },
+          resolver,
+        });
+        const dingtalkStreamEvents = new DingtalkStreamEventService({ db, config });
+        return { dingtalkScan, dingtalkFreeLogin, dingtalkStreamEvents };
+      })()
+    : {}),
+});
 
 const port = Number.parseInt(process.env.PORT ?? "8080", 10);
 await app.listen({ port, host: "0.0.0.0" });

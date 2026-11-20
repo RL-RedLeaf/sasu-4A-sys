@@ -13,3 +13,13 @@
   - 签发 JWT 或维护 session —— Keycloak 是唯一会话权威；
   - 按手机号自动合并两个已有账号。
 - 钉钉与微信**同层**。钉钉先做是排期（教师侧主路径），不是架构特权；微信只有认证能力，不提供通讯录/事件。
+
+当前钉钉 connector 已实现：
+
+- 扫码握手 `/auth/dingtalk/scan` + `/callback/dingtalk/scan`（state 一次性、5 分钟；authCode 单次使用）；
+- 工作台免登 `/auth/dingtalk/freeLogin`（服务端配置 corpId，不信任前端参数）；
+- 事件处理 `/callback/dingtalk/stream`（按 EventId 幂等；离职/删除仅置 disabled，不物理删除）；
+- 应用 token 按 clientId 分桶缓存，到期前 5 分钟刷新；
+- `unionId` → `userId` → `person_id` 的解析只发生在 `dingtalk/identityResolver.ts`，核心目录只接收 `external_identity` 四位组。
+
+边界说明：这些接口只完成“钉钉身份已解析到 person_id”，返回 `next=keycloak-authentication`；它们不创建会话、不签发 JWT，最终登录闭环仍必须进入 Keycloak。当前为 mock 覆盖，**钉钉真实运行时未联调**；WebSocket Stream 客户端也未引入，`/callback/dingtalk/stream` 只提供事件处理边界与幂等测试。
