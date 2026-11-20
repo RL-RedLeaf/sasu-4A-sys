@@ -103,6 +103,29 @@ OIDC 试点使用。学生仍走站点本地登录，家长在该站点没有角
 `backchannel-logout` 的实际投递与 5 秒内失效、站点应用会话 TTL/本地登出跳转，均尚未在
 真实 Keycloak + 站点 MySQL 环境中验证；本期不得把 mock 单测写成 L3 实测结论。
 
+### 2.3 查询参数日志边界（上线硬要求）
+
+`sasu_ticket` 与 `id_token_hint` 均由协议使用，不能为了消除 URL 参数而改协议；
+但任何访问日志、代理日志、错误上报或埋点都不得记录其明文。
+
+- 反向代理 access log 禁止使用 `$request`、`$request_uri`、`$args` 或原始 Referer，
+  应使用不含 query string 的格式：
+
+```nginx
+log_format sasu_safe '$remote_addr - $remote_user [$time_local] "$host" '
+                     '"$request_method $uri $server_protocol" $status $body_bytes_sent '
+                     '"$http_user_agent"';
+access_log /var/log/nginx/access.log sasu_safe;
+```
+
+- Keycloak 生产环境必须关闭 HTTP access log，或移除日志 pattern 中的原始请求行
+  `%r` 与 query string `%q`；不得把 `/realms/.../login?...sasu_ticket=...` 或
+  `/realms/.../logout?...id_token_hint=...` 写入日志。
+- 站点应用只允许在 `Cache-Control: no-store` 的登出响应中返回 `endSessionUrl`，
+  随后由浏览器一次性跳转；不得写日志、浏览器存储或前端埋点。
+- 上线核查必须同时覆盖 Keycloak 前置代理、Keycloak 自身日志和站点前置代理；
+  只改其中一层不算通过。
+
 ## 3. 关键实现结论
 
 - Keycloak 是唯一会话权威；broker 没有任何本地签名密钥、`token_revocation` 或第二套 session。
