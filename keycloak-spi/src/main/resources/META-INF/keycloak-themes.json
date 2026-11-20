@@ -1,0 +1,8 @@
+{
+  "themes": [
+    {
+      "name": "sasu",
+      "types": ["login"]
+    }
+  ]
+}
