@@ -94,14 +94,39 @@ OIDC 试点使用。学生仍走站点本地登录，家长在该站点没有角
 
 用途与映射边界：
 
-- 站点只按 ID token 的 `sub`（= `person_id`）查找已绑定的本地用户；
+- 站点只按 ID token 的 `sub`（= `person_id`）做 JIT 映射；首次 SSO 登录由站点自动建号，
+  broker 与 Keycloak 不直接写站点数据库；
+- 准入只看 client roles：`task-system-teacher` → 站点 `TEACHER`，
+  `task-system-admin` → 站点 `ADMIN`（同时存在时管理员优先）；两者都没有 → 403；
 - 站点业务角色仍取本地 `users.role`，不把 Keycloak persona 当业务角色；
-- 试点仅允许 `active_persona=staff`，且本地用户 `role ∈ {TEACHER, ADMIN}`、状态 ACTIVE；
-- 未找到映射、角色不符或已禁用时，站点返回 403「未开通统一认证」，不自动建号。
+- 试点仅允许 `active_persona=staff`；角色变化在**下一次 SSO 登录**时同步到本地并写审计；
+- 未分配 client role、persona 非 staff 或账号已禁用时，站点返回 403。
 
 **未联调项**：真实浏览器授权码回跳、站点对 ID token/JWKS 的验签、Keycloak 到站点
 `backchannel-logout` 的实际投递与 5 秒内失效、站点应用会话 TTL/本地登出跳转，均尚未在
 真实 Keycloak + 站点 MySQL 环境中验证；本期不得把 mock 单测写成 L3 实测结论。
+
+### 2.4 client roles 与 JIT 边界（2026-11-21，未联调）
+
+realm 中 `sasu-task-system` 新增两个 client role：
+
+| client role | 站点映射 | 说明 |
+|---|---|---|
+| `task-system-teacher` | `users.role=TEACHER` | 教师准入 |
+| `task-system-admin` | `users.role=ADMIN` | 管理员准入；与 teacher 同时存在时管理员优先 |
+
+ID token 的 `roles` 平铺声明由 client 上的 `task-system-client-roles`
+（`oidc-usermodel-client-role-mapper`，`claim.name=roles`，`id.token.claim=true`）写入。
+`roles` scope 自带的 `resource_access.<client>.roles` 仅作兼容兜底。
+
+JIT 边界：
+
+- **建号只发生在站点**：`completeLogin` 校验 ID token 后按 `sub` 查本地用户，
+  找不到才创建；Keycloak/broker 不感知站点用户表，也不代建号。
+- 并发首登由站点 `users.sasu_person_id` 唯一约束兜底：冲突后重查并复用，不产生第二条。
+- 撤权以 Keycloak 角色为准：移除 client role 后，用户下一次登录被 403；
+  已存在的站点会话按本地 `sid` 撤销或等待最长 1800 秒过期，不在每次请求信任 token 角色。
+- 以上仅为代码与 realm 契约，**未在真实 Keycloak 中核对 `roles` 声明，也未跑浏览器 JIT 首登**。
 
 ### 2.3 查询参数日志边界（上线硬要求）
 
