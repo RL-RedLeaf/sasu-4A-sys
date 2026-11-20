@@ -1,2 +1,3 @@
 cn.edu.sasu.keycloak.SasuPersonaAuthenticatorFactory
 cn.edu.sasu.keycloak.SasuLoginAuthenticatorFactory
+cn.edu.sasu.keycloak.SasuTicketAuthenticatorFactory

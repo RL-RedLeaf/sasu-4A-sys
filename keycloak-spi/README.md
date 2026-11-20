@@ -5,6 +5,7 @@
 - `SasuUserStorageProvider`：把 `sasu-broker` 的人员目录接入 Keycloak；
 - `SasuUserStorageProvider` 同时实现 `UserQueryProvider`，只允许 Admin API 按 `person_id` exact 查询，避免外部目录被枚举；
 - `SasuLoginAuthenticator`：手机号 + 密码，或手机号 + 一次性认领码 + 新密码；
+- `SasuTicketAuthenticator`：读取 `sasu_ticket` 查询参数，经 broker 内部接口兑换一次性登录票证，再继续 persona 选择；
 - `SasuPersonaAuthenticator`：登录后让用户选择 persona，家长再选择当前孩子；
 - `SasuClaimsMapper`：把 `sub` 固定为 `person_id`，并写入 `tenant_id`、`persona_id`、`active_persona`、`current_student_id`、`auth_epoch`。
 - `SasuRealmResourceProvider`：提供 `POST /realms/{realm}/sasu/switch-persona`，只修改当前 Keycloak 会话 notes，不自签 token。
@@ -24,14 +25,27 @@ $env:GRADLE_USER_HOME = "$env:TEMP\sasu-gradle-home"
 
 ## 配置
 
-User Storage Provider、`sasu-login` 和 `sasu-persona-selector` 都需要：
+User Storage Provider、`sasu-ticket`、`sasu-login` 和 `sasu-persona-selector` 都需要：
 
 - `brokerUrl`：例如 `http://sasu-broker:8080`（生产使用集群内网或 mTLS）
 - `internalToken`：与 broker 的 `INTERNAL_API_TOKEN` 相同
 
-认证流中把 `sasu-login` 和 `sasu-persona-selector` 串在同一个 forms 子流；客户端
-scope 中启用 `sasu-claims`（含 `sasu-claims` mapper 与 `sasu-portal-audience` mapper）。
+认证流中把 `sasu-ticket`、`sasu-login` 和 `sasu-persona-selector` 串在同一个
+forms 子流，顺序必须是 ticket → 登录 → persona。`sasu-ticket` 在无
+`sasu_ticket` 参数时直接放行到密码登录；有票证但兑换失败时返回登录页错误，
+不会抛 500。客户端 scope 中启用 `sasu-claims`（含 `sasu-claims` mapper 与
+`sasu-portal-audience` mapper）。
 `sasu-claims` 必须让 access token 的 `aud` 包含 `sasu-portal`。
+
+broker 侧可选配置 `KEYCLOAK_LOGIN_URL`，例如：
+
+```text
+https://sso.example.edu.cn/realms/sasu/protocol/openid-connect/auth?client_id=sasu-portal&sasu_ticket={sasu_ticket}
+```
+
+模板必须包含 `{sasu_ticket}`。缺失模板时 broker 只返回一次性 ticket，不返回
+`redirectTo`；ticket 有效期不超过 60 秒，仅存 SHA-256 哈希，兑换接口为
+`POST /internal/keycloak/login-tickets/redeem`。
 
 `SasuClaimsMapper` 必须排在 Keycloak 内置 `Subject (sub)` mapper 之后
 （本实现声明了更高的 priority）。这是为了让 `sub` 指向 `person_id`，而不是
@@ -71,7 +85,7 @@ Keycloak 的外部存储用户 id 形如 `f:<component>:<person_id>`，冒号是
 ## Realm 导入
 
 `keycloak/realm/sasu-realm.json` 是清洗后的 26.0.7 导出，包含 `sasu-browser`、
-`sasu-claims` scope、`sasu-broker-admin` service account 和上述两个 authenticator。
+`sasu-claims` scope、`sasu-broker-admin` service account 和上述三个 authenticator。
 导入前设置：
 
 ```powershell

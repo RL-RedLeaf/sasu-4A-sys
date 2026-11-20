@@ -29,9 +29,15 @@ H2 迁移的需要，不是业务配置。
 ## 导入后检查
 
 1. `Realm settings → Login`：`loginTheme=sasu`，`browserFlow=sasu-browser`；
+   `sasu-browser forms` 的顺序应为 `sasu-ticket` → `sasu-login` →
+   `sasu-persona-selector`；
 2. `sasu-claims` scope 含 `sasu-claims` 与 `sasu-portal-audience` mapper；
 3. `sasu-broker-admin` 的 service account 已绑定 `manage-users`、`view-users`；
 4. `VERIFY_PROFILE` required action 为 disabled；
 5. `sasu-portal` 的 redirect URI / web origin 不含测试专用地址，生产回调按实际域名替换。
 
 `sasu-broker-admin` 的 secret 只从部署环境注入，不得回填到本文件或 Git。
+
+broker 侧如需把票证直接带回 Keycloak，可配置 `KEYCLOAK_LOGIN_URL`；模板必须
+包含 `{sasu_ticket}` 占位符。该配置不属于 realm JSON，也不得写入真实域名或
+secret。

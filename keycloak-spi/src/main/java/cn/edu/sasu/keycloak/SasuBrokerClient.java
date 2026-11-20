@@ -140,6 +140,13 @@ public final class SasuBrokerClient {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
+    public static final class RedeemTicketResponse {
+        public String personId;
+        public String tenantId;
+        public long authEpoch;
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
     private static final class ErrorEnvelope {
         public String code;
         public String message;
@@ -196,6 +203,14 @@ public final class SasuBrokerClient {
         request.claimCode = claimCode;
         request.password = password;
         return post("/internal/keycloak/claim", request, ClaimResponse.class);
+    }
+
+    public RedeemTicketResponse redeemLoginTicket(String ticket) {
+        return post(
+            "/internal/keycloak/login-tickets/redeem",
+            new RedeemTicketRequest(ticket),
+            RedeemTicketResponse.class
+        );
     }
 
     public ResolveResponse resolve(String personId, String personaId, String studentId) {
@@ -317,5 +332,13 @@ public final class SasuBrokerClient {
         public String personId;
         public String personaId;
         public String studentId;
+    }
+
+    private static final class RedeemTicketRequest {
+        public String ticket;
+
+        private RedeemTicketRequest(String ticket) {
+            this.ticket = ticket;
+        }
     }
 }

@@ -2545,6 +2545,15 @@
       "authenticationExecutions": [
         {
           "authenticatorConfig": "sasu-login-broker",
+          "authenticator": "sasu-ticket",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 5,
+          "autheticatorFlow": false,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticatorConfig": "sasu-login-broker",
           "authenticator": "sasu-login",
           "authenticatorFlow": false,
           "requirement": "REQUIRED",

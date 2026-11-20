@@ -14,7 +14,7 @@ import java.time.Duration;
 import java.util.List;
 
 /**
- * Runs after the first factor (phone/password or DingTalk broker handoff).
+ * Runs after the first factor (password or an external broker handoff).
  *
  * <p>If the person has more than one persona, the user must choose one. A
  * guardian must also choose the current child when there is more than one.
