@@ -2,7 +2,7 @@
 
 为 SASU 建设统一身份认证系统（4A：认证 / 账号 / 授权 / 审计）。
 
-**当前阶段**：Phase 1 第一批代码已落地（2026-11-20），并按 Keycloak 边界完成第一轮重构：broker 只做身份目录、身份源 connector 与策略判定，不再签发 JWT、不再维护第二套会话。Keycloak 26.x 负责登录、会话和 RS256 token；`keycloak-spi/` 已用 JDK 17 + Gradle 8.11.1 编译通过。`npm test` 56 条全过；Keycloak 26.0.7 已在本机临时 H2 上完成真实登录、认领码、身份切换和 Admin 会话终止联调，realm 可从 `keycloak/realm/sasu-realm.json` 导入。钉钉 connector（扫码/免登/事件）已实现但全部 mock、未真实联调，`DINGTALK_ENABLED=false` 默认关闭；CAS / 微信真实运行时仍未联调；Docker 未安装，Keycloak 运行时不需要 Docker 也能验证。
+**当前阶段**：Phase 1 第一批代码已落地（2026-11-20），并按 Keycloak 边界完成第一轮重构：broker 只做身份目录、身份源 connector 与策略判定，不再签发 JWT、不再维护第二套会话。Keycloak 26.x 负责登录、会话和 RS256 token；`keycloak-spi/` 已用 JDK 17 + Gradle 8.11.1 编译通过。`npm test` 70 条全过；Keycloak 26.0.7 已在本机临时 H2 上完成真实登录、认领码、身份切换和 Admin 会话终止联调，realm 可从 `keycloak/realm/sasu-realm.json` 导入。钉钉 connector（扫码/免登/事件）的钉钉外部调用全部 mock、**未真实联调**；扫码/免登已接一次性登录票证与 Keycloak `sasu-ticket` authenticator（SPI 编译 + realm 导入已核对，浏览器端到端未跑），`DINGTALK_ENABLED=false` 默认关闭；CAS / 微信真实运行时仍未联调；Docker 未安装，Keycloak 运行时不需要 Docker 也能验证。
 
 ---
 
@@ -17,7 +17,7 @@
 | [统一身份认证平台调研报告](docs/统一身份认证平台调研报告.md) | 架构选型、身份模型、身份源适配层（钉钉/微信 connector）、单点登出分层、合规定级、路线图 |
 | [登录与账号设计](docs/登录与账号设计.md) | 技术版设计：手机号登录、认领码发放、多孩/教师兼家长处理、生命周期、审计清单 |
 | [Keycloak 联调记录](docs/Keycloak联调记录.md) | 2026-11-20 真实 Keycloak 26.0.7 的工具链、验证矩阵、realm 导入与未覆盖边界 |
-| [钉钉联调记录](docs/钉钉联调记录.md) | 钉钉 connector 的 mock 覆盖、未实现边界（Stream/state 持久化/Keycloak 集成）与待决策 |
+| [钉钉联调记录](docs/钉钉联调记录.md) | 钉钉 connector 的 mock 覆盖、未实现边界（Stream/Keycloak 运行态联调）与待决策 |
 
 ### Phase 0 工具箱（`docs/phase0/`）
 
@@ -80,16 +80,16 @@ Phase 0 出口清单确认后进入 **Phase 1 编码**，技术验证并入 Phas
 
 | 路径 | 内容 |
 |---|---|
-| `migrations/` | 三段 SQL：账号模型、Keycloak 会话镜像与登出任务、RLS 与审计强制约束；用 `npm run db:migrate` 执行 |
+| `migrations/` | 五段 SQL：账号模型、Keycloak 会话镜像与登出任务、RLS 与审计强制约束、connector state 持久化、一次性登录票证；用 `npm run db:migrate` 执行 |
 | `src/domain/` | UUIDv7、手机号归一与 `phone_hash`、认领码、密码策略（纯函数） |
 | `src/store/` | 租户强制的数据访问层；应用角色 `sasu_app` 受 RLS 约束 |
 | `src/keycloak/` | Keycloak JWKS/RS256 验签、Admin API 会话终止；**没有任何本地签名密钥** |
-| `src/service/` | 身份目录、外部身份四元组解析、认领码、密码校验、persona/孩子策略、登出编排、审计、限流 |
+| `src/service/` | 身份目录、外部身份四元组解析、认领码、密码校验、persona/孩子策略、一次性登录票证、登出编排、审计、限流 |
 | `src/http/` | Fastify 路由：`/me`、`/me/children`、受保护示例资源，以及供 Keycloak SPI 调用的 `/internal/keycloak/*`；来源路由一律由 connector 注册器挂载，本层不出现 `corpId` 等单一来源字段 |
-| `keycloak-spi/` | Keycloak 26.x 扩展：UserStorageProvider、persona/孩子选择 authenticator、claims mapper |
+| `keycloak-spi/` | Keycloak 26.x 扩展：UserStorageProvider、一次性票证/登录/persona 选择 authenticator、claims mapper |
 | `keycloak/realm/` | 可导入的 `sasu` realm（认证流、`sasu-claims` scope、Admin service account）；敏感值用 `${SASU_*}` 占位符 |
 | `src/broker/connectors/` | 身份源 connector：钉钉扫码、工作台免登、事件幂等、应用 token 缓存与专有标识转换；微信只保留同层接入点 |
-| `tests/` | `node:test` + PGlite，覆盖 AC-01 越权、AC-06 换号、租户隔离、Keycloak token 验证与登出委托 |
+| `tests/` | `node:test` + PGlite，覆盖 AC-01 越权、AC-06 换号、租户隔离、Keycloak token 验证、登出委托、connector state 与一次性票证 |
 
 ```powershell
 npm install
@@ -119,6 +119,9 @@ npm test          # 不需要 Docker / 真实数据库
 - 身份切换由 `POST /realms/sasu/sasu/switch-persona` 写回当前 Keycloak 会话，客户端用 refresh token 取新 access token；旧 token 的残留上限仍是 access TTL；
 - 微信本期 `WECHAT_ENABLED=false`，以后作为 broker 的 `wechat` connector 接入，最终仍由 Keycloak 签发会话，不另建 IdP;
 - **钉钉与微信同属身份源 connector**：connector 层才认识 `corpId`/`unionId`/`openid`；核心目录与策略层只认 `external_identity` 四位组，不得出现任何单一来源的专有字段。
+- 钉钉解析成功后 broker 签发 **60 秒一次性登录票证**；浏览器把 `sasu_ticket`
+  带回 Keycloak，`SasuTicketAuthenticator` 调 broker 内部接口兑换后继续 persona
+  选择。票证不是会话，Keycloak 仍是唯一会话权威。
 
 ---
 

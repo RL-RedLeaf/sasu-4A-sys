@@ -43,6 +43,7 @@ Copy-Item keycloak-spi\build\libs\sasu-keycloak-spi-0.1.0.jar "<KEYCLOAK_HOME>\p
 | Admin 动作 A | exact `username=person_id` 查到 `f:<component>:<person_id>`，`POST /users/{id}/logout` 返回 204 |
 | Admin 动作 C | `POST /admin/realms/sasu/logout-all` 返回 200 |
 | realm 导入 | 独立 H2 执行 148 个 change set 成功；`realm=sasu`、`loginTheme=sasu`、`browserFlow=sasu-browser`、TTL=300 |
+| realm 导入（票证版） | 新 jar 注册 `sasu-ticket` 后再次导入成功；`sasu-browser forms` 为 `sasu-ticket` → `sasu-login` → `sasu-persona-selector` |
 
 `aud` 最初只有 `account`，通过 `sasu-claims` scope 的 audience mapper 加入
 `sasu-portal` 后，access token 的 `aud` 同时包含 `sasu-portal` 与 `account`。
@@ -55,10 +56,12 @@ Copy-Item keycloak-spi\build\libs\sasu-keycloak-spi-0.1.0.jar "<KEYCLOAK_HOME>\p
 - `SasuUserStorageProvider` 必须实现 `UserQueryProvider` 的 exact username 查询，否则 Admin API 无法反查 federated user。
 - `VERIFY_PROFILE` 必须 disabled；federated user 姓名/邮箱为空时，否则登录会进入资料补全页。
 - 主题必须打包 `META-INF/keycloak-themes.json`，login 主题才会被 Keycloak 识别。
+- `SasuTicketAuthenticator` 只读取 `sasu_ticket` 并向 broker 兑换；无票证时放行到密码登录，兑换失败回登录页错误，不信任浏览器传来的 `person_id`/`tenant_id`。
 
 ## 4. 尚未覆盖
 
 - 钉钉扫码、钉钉免登、钉钉通讯录事件：**未联调**；
+- 票证的浏览器端到端登录：**未做脚本化请求**；本轮只完成 broker mock、SPI 编译和 realm 导入；
 - 微信扫码/微信内免密：本期 `WECHAT_ENABLED=false`，只保留 broker `wechat` 接入点和数据模型；
 - CAS 门面：未启动；
 - PostgreSQL 生产库、Redis、mTLS/零信任网关：未在本机验证；
