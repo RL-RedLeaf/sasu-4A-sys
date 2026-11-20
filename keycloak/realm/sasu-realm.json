@@ -880,6 +880,63 @@
       ]
     },
     {
+      "id": "b8f0a2c1-6f0e-4d2a-9d55-1c2f3e4a5b60",
+      "clientId": "sasu-task-system",
+      "name": "SASU task system (OIDC pilot)",
+      "description": "教师/管理员统一认证试点；学生继续使用本地账号",
+      "surrogateAuthRequired": false,
+      "enabled": true,
+      "alwaysDisplayInConsole": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${SASU_TASK_SYSTEM_CLIENT_SECRET}",
+      "redirectUris": [
+        "${SASU_TASK_SYSTEM_ORIGIN}/api/v1/auth/sso/callback",
+        "http://localhost:5173/api/v1/auth/sso/callback"
+      ],
+      "webOrigins": [
+        "${SASU_TASK_SYSTEM_ORIGIN}",
+        "http://localhost:5173"
+      ],
+      "notBefore": 0,
+      "bearerOnly": false,
+      "consentRequired": false,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "publicClient": false,
+      "frontchannelLogout": false,
+      "protocol": "openid-connect",
+      "attributes": {
+        "realm_client": "false",
+        "access.token.lifespan": "300",
+        "backchannel.logout.url": "${SASU_TASK_SYSTEM_ORIGIN}/api/v1/auth/backchannel-logout",
+        "backchannel.logout.session.required": "true",
+        "backchannel.logout.revoke.offline.tokens": "false",
+        "post.logout.redirect.uris": "${SASU_TASK_SYSTEM_ORIGIN}/login##http://localhost:5173/login",
+        "pkce.code.challenge.method": "S256"
+      },
+      "authenticationFlowBindingOverrides": {},
+      "fullScopeAllowed": true,
+      "nodeReRegistrationTimeout": -1,
+      "defaultClientScopes": [
+        "web-origins",
+        "acr",
+        "profile",
+        "roles",
+        "sasu-claims",
+        "basic",
+        "email"
+      ],
+      "optionalClientScopes": [
+        "address",
+        "phone",
+        "offline_access",
+        "organization",
+        "microprofile-jwt"
+      ]
+    },
+    {
       "id": "7f587c42-d8a6-4463-9c1f-c444077efb01",
       "clientId": "security-admin-console",
       "name": "${client_security-admin-console}",

@@ -75,6 +75,34 @@ client 的 S256 PKCE，不访问外网。成功时删除临时目录，失败时
 `aud` 最初只有 `account`，通过 `sasu-claims` scope 的 audience mapper 加入
 `sasu-portal` 后，access token 的 `aud` 同时包含 `sasu-portal` 与 `account`。
 
+### 2.2 试点应用 client：`sasu-task-system`（未联调）
+
+realm 中新增 confidential client `sasu-task-system`，供 SASU 校园任务平台的教师/管理员
+OIDC 试点使用。学生仍走站点本地登录，家长在该站点没有角色，不纳入本期映射。
+
+| 项 | 配置 |
+|---|---|
+| 协议 / 流 | OpenID Connect，authorization code |
+| 客户端认证 | `client-secret`（服务端保存） |
+| PKCE | `S256` |
+| access token TTL | 300 秒 |
+| redirect URI | `${SASU_TASK_SYSTEM_ORIGIN}/api/v1/auth/sso/callback`；本机 `http://localhost:5173/api/v1/auth/sso/callback` |
+| post logout URI | `${SASU_TASK_SYSTEM_ORIGIN}/login`；本机 `http://localhost:5173/login` |
+| backchannel logout | `${SASU_TASK_SYSTEM_ORIGIN}/api/v1/auth/backchannel-logout` |
+| 默认 scope | `sasu-claims`（含 `sub` / `active_persona` / `current_student_id` / `tenant_id` 等） |
+| 敏感值 | `SASU_TASK_SYSTEM_ORIGIN` + `${SASU_TASK_SYSTEM_CLIENT_SECRET}` 占位符，无真实 secret |
+
+用途与映射边界：
+
+- 站点只按 ID token 的 `sub`（= `person_id`）查找已绑定的本地用户；
+- 站点业务角色仍取本地 `users.role`，不把 Keycloak persona 当业务角色；
+- 试点仅允许 `active_persona=staff`，且本地用户 `role ∈ {TEACHER, ADMIN}`、状态 ACTIVE；
+- 未找到映射、角色不符或已禁用时，站点返回 403「未开通统一认证」，不自动建号。
+
+**未联调项**：真实浏览器授权码回跳、站点对 ID token/JWKS 的验签、Keycloak 到站点
+`backchannel-logout` 的实际投递与 5 秒内失效、站点应用会话 TTL/本地登出跳转，均尚未在
+真实 Keycloak + 站点 MySQL 环境中验证；本期不得把 mock 单测写成 L3 实测结论。
+
 ## 3. 关键实现结论
 
 - Keycloak 是唯一会话权威；broker 没有任何本地签名密钥、`token_revocation` 或第二套 session。
