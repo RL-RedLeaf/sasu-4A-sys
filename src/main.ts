@@ -13,6 +13,7 @@ import { DingtalkScanService } from "./broker/connectors/dingtalk/scanService.ts
 import { DingtalkFreeLoginService } from "./broker/connectors/dingtalk/freeLoginService.ts";
 import { DingtalkStreamEventService } from "./broker/connectors/dingtalk/streamEventService.ts";
 import { MemoryAuthStateStore } from "./broker/connectors/dingtalk/memoryAuthStateStore.ts";
+import { createDingtalkRouteRegistrar } from "./broker/connectors/dingtalk/routes.ts";
 import { KeycloakTokenVerifier } from "./keycloak/tokenVerifier.ts";
 import { KeycloakAdminClient } from "./keycloak/adminClient.ts";
 
@@ -95,7 +96,15 @@ const app = buildApp({
           resolver,
         });
         const dingtalkStreamEvents = new DingtalkStreamEventService({ db, config });
-        return { dingtalkScan, dingtalkFreeLogin, dingtalkStreamEvents };
+        return {
+          connectors: [
+            createDingtalkRouteRegistrar({
+              scan: dingtalkScan,
+              freeLogin: dingtalkFreeLogin,
+              stream: dingtalkStreamEvents,
+            }),
+          ],
+        };
       })()
     : {}),
 });

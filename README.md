@@ -2,7 +2,7 @@
 
 为 SASU 建设统一身份认证系统（4A：认证 / 账号 / 授权 / 审计）。
 
-**当前阶段**：Phase 1 第一批代码已落地（2026-11-20），并按 Keycloak 边界完成第一轮重构：broker 只做身份目录、钉钉/微信接入点与策略判定，不再签发 JWT、不再维护第二套会话。Keycloak 26.x 负责登录、会话和 RS256 token；`keycloak-spi/` 已用 JDK 17 + Gradle 8.11.1 编译通过。`npm test` 49 条全过；Keycloak 26.0.7 已在本机临时 H2 上完成真实登录、认领码、身份切换和 Admin 会话终止联调，realm 可从 `keycloak/realm/sasu-realm.json` 导入。CAS / 钉钉 / 微信真实运行时仍未联调；Docker 未安装，Keycloak 运行时不需要 Docker 也能验证。
+**当前阶段**：Phase 1 第一批代码已落地（2026-11-20），并按 Keycloak 边界完成第一轮重构：broker 只做身份目录、身份源 connector 与策略判定，不再签发 JWT、不再维护第二套会话。Keycloak 26.x 负责登录、会话和 RS256 token；`keycloak-spi/` 已用 JDK 17 + Gradle 8.11.1 编译通过。`npm test` 56 条全过；Keycloak 26.0.7 已在本机临时 H2 上完成真实登录、认领码、身份切换和 Admin 会话终止联调，realm 可从 `keycloak/realm/sasu-realm.json` 导入。钉钉 connector（扫码/免登/事件）已实现但全部 mock、未真实联调，`DINGTALK_ENABLED=false` 默认关闭；CAS / 微信真实运行时仍未联调；Docker 未安装，Keycloak 运行时不需要 Docker 也能验证。
 
 ---
 
@@ -17,6 +17,7 @@
 | [统一身份认证平台调研报告](docs/统一身份认证平台调研报告.md) | 架构选型、身份模型、身份源适配层（钉钉/微信 connector）、单点登出分层、合规定级、路线图 |
 | [登录与账号设计](docs/登录与账号设计.md) | 技术版设计：手机号登录、认领码发放、多孩/教师兼家长处理、生命周期、审计清单 |
 | [Keycloak 联调记录](docs/Keycloak联调记录.md) | 2026-11-20 真实 Keycloak 26.0.7 的工具链、验证矩阵、realm 导入与未覆盖边界 |
+| [钉钉联调记录](docs/钉钉联调记录.md) | 钉钉 connector 的 mock 覆盖、未实现边界（Stream/state 持久化/Keycloak 集成）与待决策 |
 
 ### Phase 0 工具箱（`docs/phase0/`）
 
@@ -84,7 +85,7 @@ Phase 0 出口清单确认后进入 **Phase 1 编码**，技术验证并入 Phas
 | `src/store/` | 租户强制的数据访问层；应用角色 `sasu_app` 受 RLS 约束 |
 | `src/keycloak/` | Keycloak JWKS/RS256 验签、Admin API 会话终止；**没有任何本地签名密钥** |
 | `src/service/` | 身份目录、外部身份四元组解析、认领码、密码校验、persona/孩子策略、登出编排、审计、限流 |
-| `src/http/` | Fastify 路由：`/me`、`/me/children`、受保护示例资源、钉钉扫码/免登/事件边界，以及供 Keycloak SPI 调用的 `/internal/keycloak/*` |
+| `src/http/` | Fastify 路由：`/me`、`/me/children`、受保护示例资源，以及供 Keycloak SPI 调用的 `/internal/keycloak/*`；来源路由一律由 connector 注册器挂载，本层不出现 `corpId` 等单一来源字段 |
 | `keycloak-spi/` | Keycloak 26.x 扩展：UserStorageProvider、persona/孩子选择 authenticator、claims mapper |
 | `keycloak/realm/` | 可导入的 `sasu` realm（认证流、`sasu-claims` scope、Admin service account）；敏感值用 `${SASU_*}` 占位符 |
 | `src/broker/connectors/` | 身份源 connector：钉钉扫码、工作台免登、事件幂等、应用 token 缓存与专有标识转换；微信只保留同层接入点 |

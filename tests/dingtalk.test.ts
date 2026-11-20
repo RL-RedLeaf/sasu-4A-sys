@@ -9,6 +9,7 @@ import { DingtalkFreeLoginService } from "../src/broker/connectors/dingtalk/free
 import { DingtalkStreamEventService } from "../src/broker/connectors/dingtalk/streamEventService.ts";
 import { DingtalkScanService } from "../src/broker/connectors/dingtalk/scanService.ts";
 import { MemoryAuthStateStore } from "../src/broker/connectors/dingtalk/memoryAuthStateStore.ts";
+import { createDingtalkRouteRegistrar } from "../src/broker/connectors/dingtalk/routes.ts";
 import { HttpJsonFetch } from "../src/broker/connectors/httpJsonFetch.ts";
 import { ExternalIdentityDirectory } from "../src/service/externalIdentityDirectory.ts";
 import { loadConfig } from "../src/config.ts";
@@ -95,9 +96,13 @@ before(async () => {
     logout: h.logout,
     verifier: h.verifier,
     db: h.guarded,
-    dingtalkScan,
-    dingtalkFreeLogin,
-    dingtalkStreamEvents,
+    connectors: [
+      createDingtalkRouteRegistrar({
+        scan: dingtalkScan,
+        freeLogin: dingtalkFreeLogin,
+        stream: dingtalkStreamEvents,
+      }),
+    ],
   });
   await app.ready();
 });

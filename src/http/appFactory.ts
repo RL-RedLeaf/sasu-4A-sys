@@ -11,9 +11,7 @@ import type { KeycloakClaims, KeycloakTokenVerifier } from "../keycloak/tokenVer
 import type { GuardedDatabase } from "../store/db.ts";
 import { withTenant } from "../store/db.ts";
 import { AppError, forbidden, unauthenticated } from "../domain/errors.ts";
-import type { DingtalkScanService } from "../broker/connectors/dingtalk/scanService.ts";
-import type { DingtalkFreeLoginService } from "../broker/connectors/dingtalk/freeLoginService.ts";
-import type { DingtalkStreamEventService } from "../broker/connectors/dingtalk/streamEventService.ts";
+import type { ConnectorRouteRegistrar } from "../broker/connectors/connector.ts";
 
 export interface AppDeps {
   config: AppConfig;
@@ -21,9 +19,11 @@ export interface AppDeps {
   logout: LogoutService;
   verifier: KeycloakTokenVerifier;
   db: GuardedDatabase;
-  dingtalkScan?: DingtalkScanService;
-  dingtalkFreeLogin?: DingtalkFreeLoginService;
-  dingtalkStreamEvents?: DingtalkStreamEventService;
+  /**
+   * 身份源 connector 的路由挂载。核心层不认识任何具体来源；
+   * 钉钉/微信的专有字段只存在于各自 connector 的 routes 中。
+   */
+  connectors?: ConnectorRouteRegistrar[];
 }
 
 const bearer = (request: FastifyRequest): string => {
@@ -93,81 +93,10 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   app.get("/health", async () => ({ status: "ok", idp: "keycloak" }));
 
-  app.get("/auth/dingtalk/scan", async (_request, reply) => {
-    if (!deps.dingtalkScan) throw new AppError("DINGTALK_DISABLED", 404, "钉钉登录未启用");
-    const result = await deps.dingtalkScan.buildAuthorizationUrl();
-    reply.header("cache-control", "no-store");
-    return result;
-  });
-
-  app.get<{ Querystring: { authCode?: string; state?: string; code?: string } }>(
-    "/callback/dingtalk/scan",
-    async (request, reply) => {
-      if (!deps.dingtalkScan) throw new AppError("DINGTALK_DISABLED", 404, "钉钉登录未启用");
-      const authCode = request.query.authCode ?? request.query.code;
-      const state = request.query.state;
-      if (!authCode || !state) {
-        throw new AppError("BAD_REQUEST", 400, "缺少钉钉回调参数");
-      }
-      const person = await deps.dingtalkScan.complete({
-        authCode,
-        state,
-        meta: meta(request),
-      });
-      reply.status(200);
-      return {
-        personId: person.personId,
-        next: "keycloak-authentication",
-        message: "钉钉身份已验证，请通过 Keycloak 完成登录与身份选择",
-      };
-    },
-  );
-
-  app.post<{ Body: { authCode?: string } }>(
-    "/auth/dingtalk/freeLogin",
-    async (request) => {
-      if (!deps.dingtalkFreeLogin) {
-        throw new AppError("DINGTALK_DISABLED", 404, "钉钉登录未启用");
-      }
-      const authCode = request.body?.authCode;
-      if (!authCode) throw new AppError("BAD_REQUEST", 400, "authCode is required");
-      const person = await deps.dingtalkFreeLogin.complete({
-        authCode,
-        meta: meta(request),
-      });
-      return {
-        personId: person.personId,
-        next: "keycloak-authentication",
-        message: "钉钉身份已验证，请通过 Keycloak 完成登录与身份选择",
-      };
-    },
-  );
-
-  app.post<{
-    Body: {
-      eventId?: string;
-      corpId?: string;
-      eventType?: string;
-      userId?: string;
-      version?: number;
-    };
-  }>("/callback/dingtalk/stream", async (request) => {
-    if (!deps.dingtalkStreamEvents) {
-      throw new AppError("DINGTALK_DISABLED", 404, "钉钉事件订阅未启用");
-    }
-    const body = request.body ?? {};
-    if (!body.eventId || !body.corpId || !body.eventType) {
-      throw new AppError("BAD_REQUEST", 400, "eventId, corpId and eventType are required");
-    }
-    const result = await deps.dingtalkStreamEvents.process({
-      eventId: body.eventId,
-      corpId: body.corpId,
-      eventType: body.eventType,
-      userId: body.userId ?? null,
-      version: body.version ?? null,
-    });
-    return result;
-  });
+  // connector 只通过统一注册器挂载路由；核心层不知道任何具体来源。
+  for (const connector of deps.connectors ?? []) {
+    connector.register(app);
+  }
 
   /**
    * Keycloak UserStorageProvider 的查号入口。
