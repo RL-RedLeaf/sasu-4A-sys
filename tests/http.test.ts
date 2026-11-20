@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import type { FastifyInstance } from "fastify";
 import { harness, type TestHarness } from "./helpers.ts";
 import { buildApp } from "../src/http/appFactory.ts";
+import { LoginTicketService } from "../src/service/loginTicketService.ts";
 import { PHONES } from "./support/fixtures.ts";
 
 let h: TestHarness;
@@ -14,6 +15,12 @@ before(async () => {
     config: h.config,
     directory: h.directory,
     logout: h.logout,
+    loginTickets: new LoginTicketService({
+      db: h.guarded,
+      rawDb: h.raw,
+      config: h.config,
+      databaseRole: h.config.databaseRole,
+    }),
     verifier: h.verifier,
     db: h.guarded,
   });

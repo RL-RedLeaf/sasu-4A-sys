@@ -4,6 +4,7 @@ import { PgDatabase } from "./store/pgDatabase.ts";
 import { RateLimiter } from "./service/rateLimiter.ts";
 import { IdentityDirectory } from "./service/identityDirectory.ts";
 import { LogoutService } from "./service/logoutService.ts";
+import { LoginTicketService } from "./service/loginTicketService.ts";
 import { buildApp } from "./http/appFactory.ts";
 import { ExternalIdentityDirectory } from "./service/externalIdentityDirectory.ts";
 import { DingtalkAppTokenClient } from "./broker/connectors/dingtalk/tokenClient.ts";
@@ -59,10 +60,17 @@ const logout = new LogoutService({
   tenantId: config.tenantId,
   accessTokenTtlSeconds: config.accessTokenTtlSeconds,
 });
+const loginTickets = new LoginTicketService({
+  db,
+  rawDb: pg,
+  config,
+  databaseRole: config.databaseRole,
+});
 const app = buildApp({
   config,
   directory,
   logout,
+  loginTickets,
   verifier,
   db,
   ...(config.dingtalkEnabled
@@ -111,6 +119,8 @@ const app = buildApp({
               scan: dingtalkScan,
               freeLogin: dingtalkFreeLogin,
               stream: dingtalkStreamEvents,
+                  keycloakLoginUrl: config.keycloakLoginUrl,
+                  loginTickets,
             }),
           ],
         };

@@ -7,6 +7,7 @@ import { DingtalkAppTokenClient } from "../src/broker/connectors/dingtalk/tokenC
 import { DingtalkIdentityResolver } from "../src/broker/connectors/dingtalk/identityResolver.ts";
 import { DingtalkFreeLoginService } from "../src/broker/connectors/dingtalk/freeLoginService.ts";
 import { DingtalkStreamEventService } from "../src/broker/connectors/dingtalk/streamEventService.ts";
+import { LoginTicketService } from "../src/service/loginTicketService.ts";
 import { DingtalkScanService } from "../src/broker/connectors/dingtalk/scanService.ts";
 import { MemoryAuthStateStore } from "../src/broker/connectors/dingtalk/memoryAuthStateStore.ts";
 import { PgAuthStateStore } from "../src/broker/connectors/pgAuthStateStore.ts";
@@ -27,6 +28,8 @@ before(async () => {
     dingtalkClientSecret: "ding-client-secret",
     dingtalkCorpId: "corp-a",
     dingtalkRedirectUrl: "https://broker.test.invalid/callback/dingtalk/scan",
+    keycloakLoginUrl:
+      "https://sso.test.invalid/realms/sasu/protocol/openid-connect/auth?sasu_ticket={sasu_ticket}",
   });
   const appScope = createHash("sha256").update(h.config.dingtalkClientId).digest("hex");
   await seedDingtalkExternalIdentities(await h.raw.raw(), h.seed.ids, appScope);
@@ -95,10 +98,17 @@ before(async () => {
     db: h.guarded,
     config: h.config,
   });
+  const loginTickets = new LoginTicketService({
+    db: h.guarded,
+    rawDb: h.raw,
+    config: h.config,
+    databaseRole: h.config.databaseRole,
+  });
   app = buildApp({
     config: h.config,
     directory: h.directory,
     logout: h.logout,
+    loginTickets,
     verifier: h.verifier,
     db: h.guarded,
     connectors: [
@@ -106,6 +116,8 @@ before(async () => {
         scan: dingtalkScan,
         freeLogin: dingtalkFreeLogin,
         stream: dingtalkStreamEvents,
+        keycloakLoginUrl: h.config.keycloakLoginUrl,
+        loginTickets,
       }),
     ],
   });
@@ -145,6 +157,13 @@ test("钉钉扫码返回授权地址，state 一次性且 authCode 不能重放"
   assert.equal(ok.statusCode, 200);
   assert.equal(ok.json().personId, h.seed.ids.teacherPerson);
   assert.equal(ok.json().next, "keycloak-authentication");
+  assert.match(ok.json().loginTicket, /^[A-Za-z0-9_-]{43}$/);
+  assert.equal(ok.headers["cache-control"], "no-store");
+  assert.equal(JSON.stringify(ok.headers).includes(ok.json().loginTicket), false);
+  assert.equal(
+    new URL(ok.json().redirectTo).searchParams.get("sasu_ticket"),
+    ok.json().loginTicket,
+  );
 
   const replayCode = await app.inject({ method: "GET", url: callbackUrl });
   assert.equal(replayCode.statusCode, 401);
@@ -255,9 +274,16 @@ test("工作台端内免登解析 corpId+userId，不自动建号，也不签发
     payload: { authCode: "free-login-code" },
   });
   assert.equal(response.statusCode, 200);
-  const body = response.json<{ personId: string; next: string }>();
+  const body = response.json<{
+    personId: string;
+    loginTicket: string;
+    next: string;
+  }>();
   assert.equal(body.personId, h.seed.ids.teacherPerson);
   assert.equal(body.next, "keycloak-authentication");
+  assert.match(body.loginTicket, /^[A-Za-z0-9_-]{43}$/);
+  assert.equal(response.headers["cache-control"], "no-store");
+  assert.equal(JSON.stringify(response.headers).includes(body.loginTicket), false);
   assert.ok(!JSON.stringify(body).includes("token"));
 
   const missing = await app.inject({
@@ -267,6 +293,40 @@ test("工作台端内免登解析 corpId+userId，不自动建号，也不签发
   });
   assert.equal(missing.statusCode, 401);
   assert.equal(missing.json().code, "DINGTALK_IDENTITY_NOT_BOUND");
+});
+
+test("钉钉回调签发的 ticket 可经内部接口兑换，重放返回 410", async () => {
+  const scan = await app.inject({ method: "GET", url: "/auth/dingtalk/scan" });
+  const state = new URL(
+    scan.json<{ authorizationUrl: string }>().authorizationUrl,
+  ).searchParams.get("state");
+  const callback = await app.inject({
+    method: "GET",
+    url: `/callback/dingtalk/scan?authCode=code-ticket-flow&state=${encodeURIComponent(state ?? "")}`,
+  });
+  assert.equal(callback.statusCode, 200);
+  const loginTicket = callback.json<{ loginTicket: string }>().loginTicket;
+
+  const redeem = await app.inject({
+    method: "POST",
+    url: "/internal/keycloak/login-tickets/redeem",
+    headers: { "x-sasu-internal-token": h.config.internalApiToken },
+    payload: { ticket: loginTicket },
+  });
+  assert.equal(redeem.statusCode, 200);
+  assert.equal(redeem.headers["cache-control"], "no-store");
+  assert.equal(JSON.stringify(redeem.headers).includes(loginTicket), false);
+  assert.equal(redeem.json().personId, h.seed.ids.teacherPerson);
+  assert.equal(redeem.json().tenantId, h.config.tenantId);
+
+  const replay = await app.inject({
+    method: "POST",
+    url: "/internal/keycloak/login-tickets/redeem",
+    headers: { "x-sasu-internal-token": h.config.internalApiToken },
+    payload: { ticket: loginTicket },
+  });
+  assert.equal(replay.statusCode, 410);
+  assert.equal(replay.json().code, "LOGIN_TICKET_INVALID");
 });
 
 test("钉钉 Stream 事件按 EventId 幂等，离职只禁用不删除", async () => {

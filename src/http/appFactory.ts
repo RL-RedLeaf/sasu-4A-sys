@@ -7,6 +7,7 @@ import Fastify, {
 import type { AppConfig } from "../config.ts";
 import type { IdentityDirectory } from "../service/identityDirectory.ts";
 import type { LogoutService } from "../service/logoutService.ts";
+import type { LoginTicketService } from "../service/loginTicketService.ts";
 import type { KeycloakClaims, KeycloakTokenVerifier } from "../keycloak/tokenVerifier.ts";
 import type { GuardedDatabase } from "../store/db.ts";
 import { withTenant } from "../store/db.ts";
@@ -17,6 +18,7 @@ export interface AppDeps {
   config: AppConfig;
   directory: IdentityDirectory;
   logout: LogoutService;
+  loginTickets: LoginTicketService;
   verifier: KeycloakTokenVerifier;
   db: GuardedDatabase;
   /**
@@ -50,7 +52,13 @@ function safeEqual(left: string, right: string): boolean {
  */
 export function buildApp(deps: AppDeps): FastifyInstance {
   const app = Fastify({
-    logger: { redact: ["req.headers.authorization", "req.headers.cookie"] },
+    logger: {
+      redact: [
+        "req.headers.authorization",
+        "req.headers.cookie",
+        "req.headers.x-sasu-internal-token",
+      ],
+    },
     disableRequestLogging: true,
   });
 
@@ -196,6 +204,22 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       studentId: body.studentId ?? null,
     });
   });
+
+  app.post<{ Body: { ticket?: string } }>(
+    "/internal/keycloak/login-tickets/redeem",
+    async (request, reply) => {
+      requireInternal(request);
+      const ticket = request.body?.ticket;
+      if (!ticket) throw new AppError("BAD_REQUEST", 400, "ticket is required");
+      const result = await deps.loginTickets.redeem({ ticket, meta: meta(request) });
+      reply.header("cache-control", "no-store");
+      return {
+        personId: result.personId,
+        tenantId: result.tenantId,
+        authEpoch: result.authEpoch,
+      };
+    },
+  );
 
   app.get<{
     Params: { personaId: string };

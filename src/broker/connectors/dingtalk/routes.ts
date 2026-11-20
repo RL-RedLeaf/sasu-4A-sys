@@ -4,11 +4,14 @@ import type { ConnectorRouteRegistrar } from "../connector.ts";
 import type { DingtalkScanService } from "./scanService.ts";
 import type { DingtalkFreeLoginService } from "./freeLoginService.ts";
 import type { DingtalkStreamEventService } from "./streamEventService.ts";
+import type { LoginTicketService } from "../../../service/loginTicketService.ts";
 
 export interface DingtalkRouteHandlers {
   scan?: DingtalkScanService;
   freeLogin?: DingtalkFreeLoginService;
   stream?: DingtalkStreamEventService;
+  keycloakLoginUrl?: string;
+  loginTickets?: Pick<LoginTicketService, "issue">;
 }
 
 const disabled = (): AppError =>
@@ -18,6 +21,16 @@ const meta = (request: FastifyRequest): { sourceIp: string | null; userAgent: st
   sourceIp: request.ip ?? null,
   userAgent: request.headers["user-agent"] ?? null,
 });
+
+function keycloakNext(
+  loginTicket: string,
+  loginUrlTemplate: string | undefined,
+): { redirectTo?: string } {
+  if (!loginUrlTemplate) return {};
+  return {
+    redirectTo: loginUrlTemplate.replace("{sasu_ticket}", encodeURIComponent(loginTicket)),
+  };
+}
 
 /**
  * 钉钉身份源 connector 的全部对外路由。
@@ -46,11 +59,21 @@ export function createDingtalkRouteRegistrar(handlers: DingtalkRouteHandlers): C
               state,
               meta: meta(request),
             });
+            if (!handlers.loginTickets) {
+              throw new AppError("INTERNAL_ERROR", 500, "服务暂时不可用");
+            }
+            const ticket = await handlers.loginTickets.issue({
+              sourceSystem: "dingtalk",
+              personId: person.personId,
+              meta: meta(request),
+            });
             reply.status(200);
+            reply.header("cache-control", "no-store");
             return {
               personId: person.personId,
+              loginTicket: ticket.ticket,
               next: "keycloak-authentication",
-              message: "钉钉身份已验证，请通过 Keycloak 完成登录与身份选择",
+              ...keycloakNext(ticket.ticket, handlers.keycloakLoginUrl),
             };
           },
         );
@@ -59,17 +82,27 @@ export function createDingtalkRouteRegistrar(handlers: DingtalkRouteHandlers): C
       if (handlers.freeLogin) {
         app.post<{ Body: { authCode?: string } }>(
           "/auth/dingtalk/freeLogin",
-          async (request) => {
+          async (request, reply) => {
             const authCode = request.body?.authCode;
             if (!authCode) throw new AppError("BAD_REQUEST", 400, "authCode is required");
             const person = await handlers.freeLogin!.complete({
               authCode,
               meta: meta(request),
             });
+            if (!handlers.loginTickets) {
+              throw new AppError("INTERNAL_ERROR", 500, "服务暂时不可用");
+            }
+            const ticket = await handlers.loginTickets.issue({
+              sourceSystem: "dingtalk",
+              personId: person.personId,
+              meta: meta(request),
+            });
+            reply.header("cache-control", "no-store");
             return {
               personId: person.personId,
+              loginTicket: ticket.ticket,
               next: "keycloak-authentication",
-              message: "钉钉身份已验证，请通过 Keycloak 完成登录与身份选择",
+              ...keycloakNext(ticket.ticket, handlers.keycloakLoginUrl),
             };
           },
         );

@@ -18,6 +18,8 @@ export interface AppConfig {
   keycloakAdminBaseUrl: string;
   keycloakAdminClientId: string;
   keycloakAdminClientSecret: string;
+  /** 可选：把一次性登录票证带回 Keycloak 的登录入口模板。 */
+  keycloakLoginUrl: string;
   /**
    * Keycloak SPI / broker 之间的内部调用凭证。生产环境必须通过
    * 网络策略或 mTLS 再包一层，不能只依赖这个共享密钥。
@@ -72,6 +74,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const keycloakAdminBaseUrl =
     env.KEYCLOAK_ADMIN_BASE_URL?.trim() ||
     keycloakIssuer.replace("/realms/", "/admin/realms/");
+  const keycloakLoginUrl = env.KEYCLOAK_LOGIN_URL?.trim() ?? "";
+  if (keycloakLoginUrl && !keycloakLoginUrl.includes("{sasu_ticket}")) {
+    throw new Error("KEYCLOAK_LOGIN_URL must contain the {sasu_ticket} placeholder");
+  }
   const internalApiToken =
     env.INTERNAL_API_TOKEN?.trim() ||
     (isProduction ? "" : "dev-only-internal-token-0123456789abcdef");
@@ -139,6 +145,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     keycloakAdminBaseUrl,
     keycloakAdminClientId: env.KEYCLOAK_ADMIN_CLIENT_ID ?? "sasu-broker-admin",
     keycloakAdminClientSecret: env.KEYCLOAK_ADMIN_CLIENT_SECRET ?? "",
+    keycloakLoginUrl,
     internalApiToken,
     claimTtlDays: int(env.CLAIM_TTL_DAYS, 30),
     smsEnabled: bool(env.SMS_ENABLED, false),

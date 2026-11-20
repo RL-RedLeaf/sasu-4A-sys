@@ -93,3 +93,40 @@ test("配置：broker 不再持有 token 签名密钥，只配置 Keycloak 验�
   );
   assert.ok(config.internalApiToken.length >= 32);
 });
+
+test("配置：auth state 默认使用 PostgreSQL，memory 禁止进生产", () => {
+  assert.equal(
+    loadConfig({
+      NODE_ENV: "test",
+      PHONE_HASH_PEPPER: "x".repeat(24),
+      DATABASE_URL: "postgres://example.invalid/sasu",
+    }).authStateStore,
+    "pg",
+  );
+  assert.equal(
+    loadConfig({ NODE_ENV: "test", PHONE_HASH_PEPPER: "x".repeat(24) }).authStateStore,
+    "memory",
+  );
+  assert.throws(
+    () =>
+      loadConfig({
+        NODE_ENV: "production",
+        PHONE_HASH_PEPPER: "x".repeat(24),
+        INTERNAL_API_TOKEN: "i".repeat(32),
+        AUTH_STATE_STORE: "memory",
+      }),
+    /memory is not allowed in production/,
+  );
+});
+
+test("配置：Keycloak 登录跳转模板必须带 sasu_ticket 占位符", () => {
+  assert.throws(
+    () =>
+      loadConfig({
+        NODE_ENV: "test",
+        PHONE_HASH_PEPPER: "x".repeat(24),
+        KEYCLOAK_LOGIN_URL: "https://sso.test.invalid/realms/sasu/protocol/openid-connect/auth",
+      }),
+    /\{sasu_ticket\}/,
+  );
+});
