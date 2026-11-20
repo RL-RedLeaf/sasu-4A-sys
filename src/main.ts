@@ -13,6 +13,7 @@ import { DingtalkScanService } from "./broker/connectors/dingtalk/scanService.ts
 import { DingtalkFreeLoginService } from "./broker/connectors/dingtalk/freeLoginService.ts";
 import { DingtalkStreamEventService } from "./broker/connectors/dingtalk/streamEventService.ts";
 import { MemoryAuthStateStore } from "./broker/connectors/dingtalk/memoryAuthStateStore.ts";
+import { PgAuthStateStore } from "./broker/connectors/pgAuthStateStore.ts";
 import { createDingtalkRouteRegistrar } from "./broker/connectors/dingtalk/routes.ts";
 import { KeycloakTokenVerifier } from "./keycloak/tokenVerifier.ts";
 import { KeycloakAdminClient } from "./keycloak/adminClient.ts";
@@ -26,6 +27,14 @@ if (config.internalApiToken.length < 32) {
 
 const pg = new PgDatabase(config.databaseUrl);
 const db = new GuardedDatabase(pg, config.databaseRole);
+const authStateStore =
+  config.authStateStore === "pg"
+    ? new PgAuthStateStore({
+        db: pg,
+        sourceSystem: "dingtalk",
+        appRole: config.databaseRole,
+      })
+    : new MemoryAuthStateStore();
 const verifier = KeycloakTokenVerifier.withRemoteJwks({
   issuer: config.keycloakIssuer,
   audience: config.keycloakAudience,
@@ -84,7 +93,7 @@ const app = buildApp({
             stateTtlSeconds: 300,
           },
           fetch: dingtalkFetch,
-          stateStore: new MemoryAuthStateStore(),
+          stateStore: authStateStore,
           resolver,
         });
         const dingtalkFreeLogin = new DingtalkFreeLoginService({

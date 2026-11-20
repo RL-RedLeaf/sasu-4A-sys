@@ -1,7 +1,7 @@
 import type { AuthStateStore } from "../types.ts";
 
 /**
- * 单机测试/开发实现。多实例生产部署必须替换为 Redis；本接口不迁移。
+ * 单机测试/开发实现。生产必须使用 PgAuthStateStore；本实现不迁移。
  */
 export class MemoryAuthStateStore implements AuthStateStore {
   private readonly states = new Map<string, number>();

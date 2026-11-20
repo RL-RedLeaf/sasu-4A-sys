@@ -4,6 +4,8 @@ export interface AppConfig {
   tenantId: string;
   databaseUrl: string;
   databaseRole: string;
+  /** auth state 存储实现。memory 只允许开发/测试使用。 */
+  authStateStore: "memory" | "pg";
   phonePepper: string;
   accessTokenTtlSeconds: number;
   /**
@@ -77,6 +79,22 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     throw new Error("INTERNAL_API_TOKEN must be set (>=32 chars) in production");
   }
 
+  const databaseUrl = env.DATABASE_URL?.trim() ?? "";
+  const authStateStoreValue = env.AUTH_STATE_STORE?.trim().toLowerCase() ?? "";
+  const authStateStore =
+    authStateStoreValue === ""
+      ? databaseUrl ? "pg" : "memory"
+      : authStateStoreValue;
+  if (authStateStore !== "memory" && authStateStore !== "pg") {
+    throw new Error("AUTH_STATE_STORE must be one of: memory, pg");
+  }
+  if (authStateStore === "pg" && !databaseUrl) {
+    throw new Error("DATABASE_URL is required when AUTH_STATE_STORE=pg");
+  }
+  if (authStateStore === "memory" && isProduction) {
+    throw new Error("AUTH_STATE_STORE=memory is not allowed in production");
+  }
+
   const ttl = int(env.ACCESS_TOKEN_TTL_SECONDS, MAX_ACCESS_TOKEN_TTL_SECONDS);
   if (ttl <= 0 || ttl > MAX_ACCESS_TOKEN_TTL_SECONDS) {
     throw new Error(
@@ -110,8 +128,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
 
   return {
     tenantId: env.TENANT_ID ?? DEMO_TENANT_ID,
-    databaseUrl: env.DATABASE_URL ?? "",
+    databaseUrl,
     databaseRole: env.DATABASE_ROLE ?? "sasu_app",
+    authStateStore,
     phonePepper: pepper || "dev-only-pepper-not-for-production",
     accessTokenTtlSeconds: ttl,
     keycloakIssuer,

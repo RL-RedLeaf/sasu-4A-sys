@@ -9,6 +9,7 @@ import { DingtalkFreeLoginService } from "../src/broker/connectors/dingtalk/free
 import { DingtalkStreamEventService } from "../src/broker/connectors/dingtalk/streamEventService.ts";
 import { DingtalkScanService } from "../src/broker/connectors/dingtalk/scanService.ts";
 import { MemoryAuthStateStore } from "../src/broker/connectors/dingtalk/memoryAuthStateStore.ts";
+import { PgAuthStateStore } from "../src/broker/connectors/pgAuthStateStore.ts";
 import { createDingtalkRouteRegistrar } from "../src/broker/connectors/dingtalk/routes.ts";
 import { HttpJsonFetch } from "../src/broker/connectors/httpJsonFetch.ts";
 import { ExternalIdentityDirectory } from "../src/service/externalIdentityDirectory.ts";
@@ -67,7 +68,11 @@ before(async () => {
       stateTtlSeconds: 300,
     },
     fetch: mockDingtalkFetch(),
-    stateStore: new MemoryAuthStateStore(),
+    stateStore: new PgAuthStateStore({
+      db: h.raw,
+      sourceSystem: "dingtalk",
+      appRole: h.config.databaseRole,
+    }),
     resolver,
   });
   const dingtalkFreeLogin = new DingtalkFreeLoginService({

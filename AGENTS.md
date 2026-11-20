@@ -2,7 +2,7 @@
 
 ## 仓库状态（先读这一节）
 
-Phase 1 第一批代码已落地（2026-11-20），并完成第一轮 Keycloak 方向重构：**Keycloak 是唯一会话权威，broker 不签发 token、不维护第二套 session**。当前可运行的是 Node/TypeScript 目录与策略层，以及 Keycloak 26.x SPI（`keycloak-spi/`）。Keycloak 26.0.7 已用临时 H2 联调；钉钉 connector 已实现（扫码/免登/事件，全部 mock，**未真实联调**，见 `docs/钉钉联调记录.md`）；CAS / 微信真实运行时**尚未联调**，不要假设它们已存在。
+Phase 1 第一批代码已落地（2026-11-20），并完成第一轮 Keycloak 方向重构：**Keycloak 是唯一会话权威，broker 不签发 token、不维护第二套 session**。当前可运行的是 Node/TypeScript 目录与策略层，以及 Keycloak 26.x SPI（`keycloak-spi/`）。Keycloak 26.0.7 已用临时 H2 联调；钉钉 connector 已实现（扫码/免登/事件，state 已 PostgreSQL 持久化，其余全部 mock，**未真实联调**，见 `docs/钉钉联调记录.md`）；CAS / 微信真实运行时**尚未联调**，不要假设它们已存在。
 
 - 目录：`migrations/` 是三段 SQL（建表 / Keycloak 会话镜像与登出任务 / 强制约束）；`src/` 是 broker 的目录、策略与 Keycloak token 验签层（Node 20+，TypeScript 无转译运行）；`keycloak-spi/` 是 Keycloak 26.x 扩展；`tests/` 用 PGlite 跑真实 Postgres 语义（RLS、`SET ROLE`、触发器都生效），不依赖 Docker。
 - 已验证：`npm run typecheck`、`npm test`（56 条全过）、`npm run build`；`keycloak-spi` 已用 JDK 17 + Gradle 8.11.1 执行 `compileJava` / `jar` 通过，产出 `keycloak-spi/build/libs/sasu-keycloak-spi-0.1.0.jar`。Keycloak 26.0.7 已实测教师密码登录、家长登录、认领码一次性、身份/孩子切换、refresh token 重签、CORS 和 Admin 会话终止。详细矩阵见 `docs/Keycloak联调记录.md`；钉钉 mock 覆盖见 `docs/钉钉联调记录.md`。
@@ -47,13 +47,13 @@ $env:GRADLE_USER_HOME="$env:TEMP\sasu-gradle-home"
 | `migrations/0001_identity.sql` | `person` / `persona` / `student` / `guardian_relation` / `external_identity` / `claim_code` / `app_registry` / `audit_log` |
 | `migrations/0002_session.sql` | Keycloak `sid` 的只读 session 镜像 / `logout_job` / `logout_target` / 钉钉事件去重 / 认领码批次；**没有 token_revocation** |
 | `migrations/0003_enforce.sql` | RLS 强制租户隔离、审计只追加、`person_id` 不可改、禁用明文手机号列 |
+| `migrations/0004_auth_state.sql` | OAuth `state` / `authCode` 持久化（哈希 + 单次使用 + 独立内部 RLS） |
 | `src/domain/` | UUIDv7、手机号归一与 HMAC、认领码、密码策略；**纯函数，无 IO** |
 | `src/store/db.ts` | `withTenant()` + `GuardedDatabase`：所有查询必须带租户，事务内自动 `SET LOCAL ROLE sasu_app` |
 | `src/keycloak/` | `tokenVerifier`（Keycloak JWKS + RS256 + claims）与 `adminClient`（Admin API 终止会话） |
 | `src/service/` | `identityDirectory`（目录、认领码、密码校验、persona/孩子策略）、`logoutService`（委托 Keycloak）、审计、限流 |
 | `src/http/appFactory.ts` | 公开路由只接受 Keycloak bearer token；`/internal/keycloak/*` 需要 `X-Sasu-Internal-Token`，token 不放 URL |
-| `src/broker/connectors/` | 身份源 connector 接口与实现（`dingtalk/` 首个，`wechat/` 延后）；**只有这一层认识 `corpId`/`unionId`/`openid`**，核心目录/策略层不得依赖单一来源 |
-| `src/broker/connectors/dingtalk/` | 钉钉 connector：`routes.ts` 统一注册路由（scan 回调、免登、stream）；`scanService`（state 一次性 5 分钟、authCode 单次）、`tokenClient`（clientId 分桶缓存、提前 5 分钟刷新）、`freeLoginService`、`streamEventService`（EventId 幂等、离职只置 disabled）。**`memoryAuthStateStore` 仅单进程，多实例必须换持久化实现** |
+| `src/broker/connectors/` | 身份源 connector 接口与实现（`dingtalk/` 首个，`wechat/` 延后）；**只有这一层认识 `corpId`/`unionId`/`openid`**；`pgAuthStateStore` 支持 `AUTH_STATE_STORE=pg`，生产默认 pg，`memoryAuthStateStore` 仅允许 dev/test |
 | `keycloak-spi/` | Keycloak 26.x UserStorageProvider、UserQueryProvider、登录/persona authenticator、claims mapper、realm switch endpoint；只做 SPI，不 fork Keycloak |
 | `keycloak/realm/` | 已清洗的 `sasu` realm 导出；broker URL、内部 token、Admin client secret 用环境占位符，不能写入真实值 |
 | `tests/` | `http` / `auth` / `logout` / `tenancy` / `concurrency` / `domain` / `keycloakAdmin` 七组；`support/fixtures.ts` 是唯一测试数据源，全为虚构值 |

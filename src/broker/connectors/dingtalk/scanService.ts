@@ -50,10 +50,10 @@ export class DingtalkScanService {
     this.deps = deps;
   }
 
-  buildAuthorizationUrl(): { authorizationUrl: string } {
+  async buildAuthorizationUrl(): Promise<{ authorizationUrl: string }> {
     const state = randomBytes(32).toString("base64url");
     const expiresAtMs = (this.deps.now?.() ?? Date.now()) + this.deps.config.stateTtlSeconds * 1000;
-    void this.deps.stateStore.create({ state, expiresAtMs });
+    await this.deps.stateStore.create({ state, expiresAtMs });
     const url = new URL("https://login.dingtalk.com/oauth2/auth");
     url.searchParams.set("client_id", this.deps.config.clientId);
     url.searchParams.set("redirect_uri", this.deps.config.redirectUrl);
