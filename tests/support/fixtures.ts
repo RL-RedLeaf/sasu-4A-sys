@@ -163,3 +163,26 @@ export async function seed(db: PGlite): Promise<SeedResult> {
 
   return { ids };
 }
+
+export async function seedDingtalkExternalIdentities(
+  db: PGlite,
+  ids: SeedResult["ids"],
+  appScope: string,
+): Promise<void> {
+  const insert = async (
+    personId: string,
+    idType: "user_id" | "union_id",
+    externalScope: string,
+    externalId: string,
+  ) => {
+    await db.query(
+      `insert into external_identity
+         (external_identity_id, tenant_id, person_id, source_system, id_type,
+          external_scope, external_id_norm, source_batch_id)
+       values ($1, $2, $3, 'dingtalk', $4, $5, $6, 'seed-batch')`,
+      [uuidv7(), TENANT_A, personId, idType, externalScope, externalId],
+    );
+  };
+  await insert(ids.teacherPerson, "user_id", "corp-a", "user-teacher");
+  await insert(ids.teacherPerson, "union_id", appScope, "union-teacher");
+}
