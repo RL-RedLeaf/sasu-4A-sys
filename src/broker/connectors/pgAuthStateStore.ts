@@ -13,7 +13,6 @@ export class PgAuthStateStore implements AuthStateStore {
     db: Database;
     sourceSystem: string;
     appRole?: string;
-    now?: () => number;
     authCodeTtlSeconds?: number;
   };
 
@@ -21,7 +20,6 @@ export class PgAuthStateStore implements AuthStateStore {
     db: Database;
     sourceSystem: string;
     appRole?: string;
-    now?: () => number;
     authCodeTtlSeconds?: number;
   }) {
     this.deps = deps;
@@ -32,12 +30,12 @@ export class PgAuthStateStore implements AuthStateStore {
       await tx.query(
         `insert into auth_state
            (source_system, state_hash, payload, expires_at, used_at)
-         values ($1, $2, '{"kind":"state"}'::jsonb, $3::timestamptz, null)
+         values ($1, $2, '{"kind":"state"}'::jsonb, now() + ($3::bigint * interval '1 millisecond'), null)
          on conflict (source_system, state_hash) do nothing`,
         [
           this.deps.sourceSystem,
           this.hash(`state:${input.state}`),
-          new Date(input.expiresAtMs),
+          input.expiresAtMs - Date.now(),
         ],
       );
     });
@@ -51,10 +49,10 @@ export class PgAuthStateStore implements AuthStateStore {
           where source_system = $1
             and state_hash = $2
             and used_at is null
-            and expires_at > $3::timestamptz
+            and expires_at > now()
             and payload->>'kind' = 'state'
           returning true as consumed`,
-        [this.deps.sourceSystem, this.hash(`state:${input.state}`), new Date(this.now())],
+        [this.deps.sourceSystem, this.hash(`state:${input.state}`)],
       );
       return rows.length === 1;
     });
@@ -78,15 +76,14 @@ export class PgAuthStateStore implements AuthStateStore {
       const insertRows = await tx.query<{ first_use: boolean }>(
         `insert into auth_state
            (source_system, state_hash, payload, expires_at, used_at)
-         values ($1, $2, '{"kind":"auth_code"}'::jsonb, $3::timestamptz, now())
+         values ($1, $2, '{"kind":"auth_code"}'::jsonb,
+                 now() + ($3::bigint * interval '1 millisecond'), now())
          on conflict (source_system, state_hash) do nothing
          returning true as first_use`,
         [
           this.deps.sourceSystem,
           this.hash(`authCode:${input.authCode}`),
-          new Date(
-            this.now() + (this.deps.authCodeTtlSeconds ?? 300) * 1000,
-          ),
+          (this.deps.authCodeTtlSeconds ?? 300) * 1000,
         ],
       );
       return insertRows.length === 1;
@@ -99,10 +96,6 @@ export class PgAuthStateStore implements AuthStateStore {
       await tx.query(`set local role ${this.appRole()}`);
       return work(tx);
     });
-  }
-
-  private now(): number {
-    return this.deps.now?.() ?? Date.now();
   }
 
   private hash(value: string): string {

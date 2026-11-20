@@ -108,31 +108,15 @@ export class LoginTicketService {
       await tx.query(`set local role ${this.databaseRole()}`);
       const rows = await tx.query<TicketRow>(
         `select status, source_system, person_id, tenant_id, expires_at, used_at
-           from redeem_login_ticket($1)`,
-        [ticketHash],
+           from redeem_login_ticket($1, $2, $3)`,
+        [ticketHash, input.meta.sourceIp, input.meta.userAgent],
       );
       const row = rows[0];
-      if (!row || row.status === "not_found") return null;
+      if (!row || row.status !== "redeemed") return null;
 
       const tenantId = row.tenant_id!;
       const personId = row.person_id!;
       await tx.query("select set_config('app.tenant_id', $1, true)", [tenantId]);
-
-      if (row.status !== "redeemed") {
-        await writeAudit(tx, tenantId, {
-          actorPersonId: personId,
-          action: row.status === "replay" ? "login_ticket.replay" : "login_ticket.redeem",
-          resourceType: "login_ticket",
-          resourceId: row.source_system,
-          result: "deny",
-          reasonCode:
-            row.status === "replay" ? "LOGIN_TICKET_REPLAY" : "LOGIN_TICKET_EXPIRED",
-          sourceIp: input.meta.sourceIp,
-          userAgent: input.meta.userAgent,
-          detail: { sourceSystem: row.source_system },
-        });
-        return null;
-      }
 
       const person = await tx.query<{ person_id: string; auth_epoch: string }>(
         `select person_id, auth_epoch from person

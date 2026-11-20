@@ -6,12 +6,10 @@ import { createHash } from "node:crypto";
 
 let h: TestHarness;
 let store: PgAuthStateStore;
-let now: number;
 
 before(async () => {
   h = await harness();
-  now = Date.parse("2026-11-20T12:00:00Z");
-  store = new PgAuthStateStore({ db: h.raw, sourceSystem: "dingtalk", now: () => now });
+  store = new PgAuthStateStore({ db: h.raw, sourceSystem: "dingtalk" });
 });
 
 after(async () => {
@@ -19,7 +17,7 @@ after(async () => {
 });
 
 test("auth state 并发消费只有一个成功", async () => {
-  await store.create({ state: "state-concurrent", expiresAtMs: now + 300_000 });
+  await store.create({ state: "state-concurrent", expiresAtMs: Date.now() + 300_000 });
   const results = await Promise.all([
     store.consume({ state: "state-concurrent" }),
     store.consume({ state: "state-concurrent" }),
@@ -31,12 +29,19 @@ test("auth state 并发消费只有一个成功", async () => {
 });
 
 test("auth state 过期后拒绝使用", async () => {
-  await store.create({ state: "state-expired", expiresAtMs: now - 1 });
+  await store.create({ state: "state-expired", expiresAtMs: Date.now() + 60_000 });
+  const raw = await h.raw.raw();
+  await raw.query(
+    `update auth_state
+        set expires_at = now() - interval '1 second'
+      where state_hash = $1`,
+    [createHash("sha256").update("state:state-expired").digest("hex")],
+  );
   assert.equal(await store.consume({ state: "state-expired" }), false);
 });
 
 test("auth state 明文不落库，只存哈希", async () => {
-  await store.create({ state: "state-plaintext-check", expiresAtMs: now + 300_000 });
+  await store.create({ state: "state-plaintext-check", expiresAtMs: Date.now() + 300_000 });
   const raw = await h.raw.raw();
   const rows = await raw.query<{ state_hash: string }>(
     `select state_hash from auth_state

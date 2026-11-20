@@ -79,6 +79,50 @@ test("登录票证二次 redeem 返回 410，不泄露账号存在性", async ()
   assert.deepEqual(unknown.json(), replay.json());
 });
 
+test("登录票证 replay/expired 不把身份列带出兑换函数", async () => {
+  const raw = await h.raw.raw();
+
+  const replayed = await issueTeacherTicket();
+  await redeem(replayed);
+  const replayRows = await raw.query<{
+    status: string;
+    source_system: string | null;
+    person_id: string | null;
+    tenant_id: string | null;
+  }>(
+    `select status, source_system, person_id, tenant_id
+       from redeem_login_ticket($1, $2, $3)`,
+    [createHash("sha256").update(replayed).digest("hex"), h.meta.sourceIp, h.meta.userAgent],
+  );
+  assert.equal(replayRows.rows[0]?.status, "replay");
+  assert.equal(replayRows.rows[0]?.source_system, null);
+  assert.equal(replayRows.rows[0]?.person_id, null);
+  assert.equal(replayRows.rows[0]?.tenant_id, null);
+
+  const expired = await issueTeacherTicket();
+  await raw.query(
+    `update login_ticket
+        set created_at = now() - interval '61 seconds',
+            expires_at = now() - interval '1 second'
+      where ticket_hash = $1`,
+    [createHash("sha256").update(expired).digest("hex")],
+  );
+  const expiredRows = await raw.query<{
+    status: string;
+    source_system: string | null;
+    person_id: string | null;
+    tenant_id: string | null;
+  }>(
+    `select status, source_system, person_id, tenant_id
+       from redeem_login_ticket($1, $2, $3)`,
+    [createHash("sha256").update(expired).digest("hex"), h.meta.sourceIp, h.meta.userAgent],
+  );
+  assert.equal(expiredRows.rows[0]?.status, "expired");
+  assert.equal(expiredRows.rows[0]?.source_system, null);
+  assert.equal(expiredRows.rows[0]?.person_id, null);
+  assert.equal(expiredRows.rows[0]?.tenant_id, null);
+});
+
 test("登录票证过期拒绝", async () => {
   const ticket = await issueTeacherTicket();
   const raw = await h.raw.raw();
