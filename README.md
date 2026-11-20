@@ -2,7 +2,7 @@
 
 为 SASU 建设统一身份认证系统（4A：认证 / 账号 / 授权 / 审计）。
 
-**当前阶段**：Phase 0 摸底收尾，**编码即将开始**（2026-11-20）。仓库目前只有文档；首批代码落地后必须同步更新 `AGENTS.md` 的仓库状态与命令小节。
+**当前阶段**：Phase 1 第一批代码已落地（2026-11-20），并按 Keycloak 边界完成第一轮重构：broker 只做身份目录、钉钉/微信接入点与策略判定，不再签发 JWT、不再维护第二套会话。Keycloak 26.x 负责登录、会话和 RS256 token；`keycloak-spi/` 已用 JDK 17 + Gradle 8.11.1 编译通过。`npm test` 49 条全过；Keycloak 26.0.7 已在本机临时 H2 上完成真实登录、认领码、身份切换和 Admin 会话终止联调，realm 可从 `keycloak/realm/sasu-realm.json` 导入。CAS / 钉钉 / 微信真实运行时仍未联调；Docker 未安装，Keycloak 运行时不需要 Docker 也能验证。
 
 ---
 
@@ -16,6 +16,7 @@
 | [用户流程说明（请老师审阅）](docs/用户流程说明-待审阅.md) | **给学校审阅的流程稿**：从发号到毕业的完整用户旅程，含 9 项学校决策（第 4、9 项已答复） |
 | [统一身份认证平台调研报告](docs/统一身份认证平台调研报告.md) | 架构选型、身份模型、钉钉适配层、单点登出分层、合规定级、路线图 |
 | [登录与账号设计](docs/登录与账号设计.md) | 技术版设计：手机号登录、认领码发放、多孩/教师兼家长处理、生命周期、审计清单 |
+| [Keycloak 联调记录](docs/Keycloak联调记录.md) | 2026-11-20 真实 Keycloak 26.0.7 的工具链、验证矩阵、realm 导入与未覆盖边界 |
 
 ### Phase 0 工具箱（`docs/phase0/`）
 
@@ -67,7 +68,53 @@
 | PostgreSQL | 15+ | 目录库与审计 |
 | Docker | 可选但推荐 | 本地复现环境；生产建议容器化 |
 
+**本机现状**：JDK 17 / 21 与 Gradle 8.11.1 都已存在，但**都不在 PATH 上**（PATH 里的 `java` 是 Oracle JRE 1.8）。实测可用路径与用法见 `AGENTS.md`「构建工具链」。
+
 Phase 0 出口清单确认后进入 **Phase 1 编码**，技术验证并入 Phase 1 首批迭代，不再单独设 POC 阶段。
+
+---
+
+## 代码结构（2026-11-20 起）
+
+| 路径 | 内容 |
+|---|---|
+| `migrations/` | 三段 SQL：账号模型、Keycloak 会话镜像与登出任务、RLS 与审计强制约束；用 `npm run db:migrate` 执行 |
+| `src/domain/` | UUIDv7、手机号归一与 `phone_hash`、认领码、密码策略（纯函数） |
+| `src/store/` | 租户强制的数据访问层；应用角色 `sasu_app` 受 RLS 约束 |
+| `src/keycloak/` | Keycloak JWKS/RS256 验签、Admin API 会话终止；**没有任何本地签名密钥** |
+| `src/service/` | 身份目录、认领码、密码校验、persona/孩子策略、登出编排、审计、限流 |
+| `src/http/` | Fastify 路由：`/me`、`/me/children`、受保护示例资源，以及供 Keycloak SPI 调用的 `/internal/keycloak/*` |
+| `keycloak-spi/` | Keycloak 26.x 扩展：UserStorageProvider、persona/孩子选择 authenticator、claims mapper |
+| `keycloak/realm/` | 可导入的 `sasu` realm（认证流、`sasu-claims` scope、Admin service account）；敏感值用 `${SASU_*}` 占位符 |
+| `tests/` | `node:test` + PGlite，覆盖 AC-01 越权、AC-06 换号、租户隔离、Keycloak token 验证与登出委托 |
+
+```powershell
+npm install
+npm run typecheck
+npm test          # 不需要 Docker / 真实数据库
+```
+
+常用命令、代码地图与已知坑见 `AGENTS.md`。
+
+### 技术路径（本轮重构后的边界）
+
+```text
+浏览器 / 钉钉 / 后续微信
+        │
+        ▼
+  Keycloak 26.x  ── UserStorageProvider ──►  sasu-broker 内部目录接口
+  （唯一会话权威）      Authenticator              （person/persona/关系）
+        │                    │
+        │                    └── 认领码、密码校验、家长/孩子越权判定
+        │
+        └── RS256 access/id token ──► 应用只验证 Keycloak JWKS
+```
+
+- `sub` 固定为 `person_id`（UUIDv7），不是 Keycloak 的 federated storage id；
+- `active_persona` / `current_student_id` 来自当前 Keycloak 会话 notes，应用不得自行拼接；
+- 登出由 Keycloak `end_session_endpoint` 或 Admin API 完成；broker 只记录实测残留，不伪造本地撤销；
+- 身份切换由 `POST /realms/sasu/sasu/switch-persona` 写回当前 Keycloak 会话，客户端用 refresh token 取新 access token；旧 token 的残留上限仍是 access TTL；
+- 微信本期 `WECHAT_ENABLED=false`，以后作为 broker 的 `wechat` connector 接入，最终仍由 Keycloak 签发会话，不另建 IdP。
 
 ---
 

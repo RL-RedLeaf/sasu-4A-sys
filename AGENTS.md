@@ -2,14 +2,79 @@
 
 ## 仓库状态（先读这一节）
 
-Phase 0 已到出口，**编码即将开始（冷启动）**：仓库里只有 `docs/` 下 11 份文档 + `README.md` + 本文件，**没有源码、构建文件或测试**，所以本文件里没有"已验证的构建/测试命令"。
+Phase 1 第一批代码已落地（2026-11-20），并完成第一轮 Keycloak 方向重构：**Keycloak 是唯一会话权威，broker 不签发 token、不维护第二套 session**。当前可运行的是 Node/TypeScript 目录与策略层，以及 Keycloak 26.x SPI（`keycloak-spi/`）。Keycloak 26.0.7 已用临时 H2 联调；CAS / 钉钉 / 微信真实运行时**尚未联调**，不要假设它们已存在。
 
-- 2026-11-20 冷启动核对：`git log` 共 7 个提交，HEAD `458180b`，工作树干净且与 `origin/main` 同步。当前唯一验证过的命令只有 `git status` / `git log`，其余命令一律现场试过再写进这里。
-- 动手前先看实际存在的 `package.json` / `build.gradle*` / `docker-compose.yml`，按文件推断命令，**不要凭本文件臆测**。
-- 第一批提交确定目录结构与命令后，立刻把「常用命令」小节补进本文件，并删掉本节这句话。本文件是给下一个冷启动 agent 用的，不写就等于没做。
+- 目录：`migrations/` 是三段 SQL（建表 / Keycloak 会话镜像与登出任务 / 强制约束）；`src/` 是 broker 的目录、策略与 Keycloak token 验签层（Node 20+，TypeScript 无转译运行）；`keycloak-spi/` 是 Keycloak 26.x 扩展；`tests/` 用 PGlite 跑真实 Postgres 语义（RLS、`SET ROLE`、触发器都生效），不依赖 Docker。
+- 已验证：`npm run typecheck`、`npm test`（49 条全过）、`npm run build`；`keycloak-spi` 已用 JDK 17 + Gradle 8.11.1 执行 `compileJava` / `jar` 通过，产出 `keycloak-spi/build/libs/sasu-keycloak-spi-0.1.0.jar`。Keycloak 26.0.7 已实测教师密码登录、家长登录、认领码一次性、身份/孩子切换、refresh token 重签、CORS 和 Admin 会话终止。详细矩阵见 `docs/Keycloak联调记录.md`。
+- **JDK 17 与 Gradle 8.11.1 在本机可用，但都不在 PATH 上**（`where.exe java` 只看到 Oracle JRE 1.8，别被它骗了）。实测可用路径：
+  - JDK 17：`C:\Users\guyuh\AppData\Roaming\.minecraft\runtime\java-runtime-gamma-snapshot`（Microsoft OpenJDK 17.0.8，含 `javac`）
+  - JDK 21：`...\.minecraft\runtime\java-runtime-delta`（21.0.3，含 `javac`）
+  - Gradle：`D:\gradle-8.11.1\bin\gradle.bat`
+  - 用法：`$env:JAVA_HOME='<上面 JDK 17 路径>'; & 'D:\gradle-8.11.1\bin\gradle.bat' <task>`
+  - 已实测：`sourceCompatibility=17` + `options.release=17` 编译产出 classfile major=61，Java 17 构建链可用。
+  - **不要**跑 `gradlew`：它会把发行版下载进 `~/.gradle/wrapper`，污染用户目录。要验证就显式用 `-g $env:TEMP\...` 指定独立的 `GRADLE_USER_HOME`。
+- Docker 仍未安装；但 Keycloak 运行时可用官方发行包 + JDK 17 直接启动（**不需要 Docker**）。CAS 尚未启动验证。
+- 早前一次冷启动核对（`458180b`，7 个提交）已过期；当前以 `git log` 实际结果为准，不要引用旧哈希。
 - 本机 Windows 沙箱曾因工作区缺少"取得所有权"的权限，导致**所有 pwsh 命令在启动阶段就失败**（报 `SetNamedSecurityInfoW failed`）；已修，诊断报告与回滚脚本在仓库外的 `D:\GYH\coding\git\dsh-acl-reports\sasu-4A-sys\`。再遇到同类失败先看那里，不要盲目重试。
 - Windows + 中文文件名/全角括号，shell 操作必须加引号；控制台会把中文显示成乱码，看内容用 `read` / `grep`，不要靠 `Get-Content` 判断。
 - 单分支 `main`，无 CI、pre-commit、PR 模板。提交前自查，没有流水线兜底。
+- `ref/` 是真实通讯录参考包，**已在 `.gitignore` 里挡住**，不要解除、不要复制其中任何真实姓名/手机号进代码或测试。
+
+## 常用命令
+
+```powershell
+npm install          # 首次；Node 24 已装，npm 11
+npm run typecheck    # tsc --noEmit
+npm test             # node --import tsx --test tests/*.test.ts（含 PGlite 集成测试）
+npm run build        # 输出 dist/
+npm run dev          # 起 HTTP 服务（需要真实 Postgres，见下）
+npm run db:migrate   # 以 owner 身份跑 migrations/，再插入默认租户
+
+$env:JAVA_HOME='C:\Users\guyuh\AppData\Roaming\.minecraft\runtime\java-runtime-gamma-snapshot'
+$env:GRADLE_USER_HOME="$env:TEMP\sasu-gradle-home"
+& 'D:\gradle-8.11.1\bin\gradle.bat' -p keycloak-spi jar --no-daemon
+
+# 可选的 Keycloak realm 导入；先设置 SASU_* 环境变量，详见 keycloak/realm/README.md
+& '<KEYCLOAK_HOME>\bin\kc.bat' import --file keycloak/realm/sasu-realm.json --optimized
+```
+
+`npm test` 不需要数据库，也不需要网络：PGlite 在进程内起一个真实 Postgres。`npm run dev` / `db:migrate` 才需要 `DATABASE_URL`（应用角色）与 `MIGRATION_DATABASE_URL`（owner）。
+
+## 代码地图（照着改，不要另起一套）
+
+| 路径 | 管什么 |
+|---|---|
+| `migrations/0001_identity.sql` | `person` / `persona` / `student` / `guardian_relation` / `external_identity` / `claim_code` / `app_registry` / `audit_log` |
+| `migrations/0002_session.sql` | Keycloak `sid` 的只读 session 镜像 / `logout_job` / `logout_target` / 钉钉事件去重 / 认领码批次；**没有 token_revocation** |
+| `migrations/0003_enforce.sql` | RLS 强制租户隔离、审计只追加、`person_id` 不可改、禁用明文手机号列 |
+| `src/domain/` | UUIDv7、手机号归一与 HMAC、认领码、密码策略；**纯函数，无 IO** |
+| `src/store/db.ts` | `withTenant()` + `GuardedDatabase`：所有查询必须带租户，事务内自动 `SET LOCAL ROLE sasu_app` |
+| `src/keycloak/` | `tokenVerifier`（Keycloak JWKS + RS256 + claims）与 `adminClient`（Admin API 终止会话） |
+| `src/service/` | `identityDirectory`（目录、认领码、密码校验、persona/孩子策略）、`logoutService`（委托 Keycloak）、审计、限流 |
+| `src/http/appFactory.ts` | 公开路由只接受 Keycloak bearer token；`/internal/keycloak/*` 需要 `X-Sasu-Internal-Token`，token 不放 URL |
+| `keycloak-spi/` | Keycloak 26.x UserStorageProvider、UserQueryProvider、登录/persona authenticator、claims mapper、realm switch endpoint；只做 SPI，不 fork Keycloak |
+| `keycloak/realm/` | 已清洗的 `sasu` realm 导出；broker URL、内部 token、Admin client secret 用环境占位符，不能写入真实值 |
+| `tests/` | `http` / `auth` / `logout` / `tenancy` / `concurrency` / `domain` / `keycloakAdmin` 七组；`support/fixtures.ts` 是唯一测试数据源，全为虚构值 |
+
+## 构建工具链（本机实测）
+
+| 件 | 路径 / 版本 | 在 PATH？ | 备注 |
+|---|---|---|---|
+| Node | 24.13.0（`node`） | ✅ | npm 11.6.2 |
+| JDK 17 | `%APPDATA%\.minecraft\runtime\java-runtime-gamma-snapshot`（17.0.8） | ❌ | **Java 侧构建一律用它** |
+| JDK 21 | `%APPDATA%\.minecraft\runtime\java-runtime-delta`（21.0.3） | ❌ | Keycloak 26 可跑在 21 |
+| Gradle | `D:\gradle-8.11.1`（8.11.1） | ❌ | 用 `bin\gradle.bat`，不要用 `gradlew` |
+| Docker | 未安装 | ❌ | 容器化运行环境待补 |
+
+> 这两个 JDK 是 Minecraft 自带的 runtime，路径稳定、可复现，但**不属于本项目的受控环境**。正式 CI 或交付环境应改为独立安装的 JDK 17，届时替换 `JAVA_HOME` 即可，代码不受影响。
+>
+> **没有为本轮改动安装 JDK/Gradle。** Java 构建只用了本文件声明的 Minecraft JDK 17 和 `D:\gradle-8.11.1`；Keycloak 26.0.7 只用了官方发行包解压到 `%TEMP%`，未下载或安装 Docker。
+
+**改代码时的三个坑**（已经踩过，别重犯）：
+
+1. `GuardedDatabase` 在事务里复用同一个连接；**不要**在 `withTenant()` 外直接调 `db.query()`，会抛 `no tenant scope`——这是故意的，防止漏写 `where tenant_id`。
+2. **不要在 broker 里重新长出 session/revocation 第二权威**。Keycloak 的 RS256 token 只能验签；L5 已签发 token 的残留上限就是 access TTL（≤300 秒），旧 token 不可能被 broker 用本地表“秒撤”。身份/孩子切换必须写回 Keycloak 会话 notes 并重签 token，或结束 Keycloak 会话后重新认证。
+3. 事务句柄存在 `AsyncLocalStorage` 里，**不要**改回实例字段。挂实例字段时并发请求会共用同一连接，第二个租户能读到第一个租户的行（回归测试见 `tests/concurrency.test.ts`；这条曾经真的写错并修掉）。
 
 ## 需求与设计的权威来源（冲突时按此优先级）
 
