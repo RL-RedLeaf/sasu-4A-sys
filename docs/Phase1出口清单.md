@@ -29,8 +29,8 @@
 | 登出 | L1（本地撤销 + end_session）+ L3（backchannel logout，jti 幂等落 `sso_logout_jtis`） |
 | T_res（动作 A 踢人） | **HTTP 0.78 秒 / DB 0.593 秒**（≤5 秒达标） |
 | 测试账号（虚构） | 教师 138****0021（sso_access TEACHER）、管理员 138****0022（ADMIN）、无名单 138****0023 |
-| 证据 | 站点仓 `deploy/SSO-KEYCLOAK.md` §7.3 浏览器矩阵与 T_res；4A 仓 `npm run e2e:task-system`（脚本矩阵 19/20） |
-| 备注 | e2e 唯一 FAIL 为"角色变化旧会话 401"的时序窗口用例（脚本轮询间隔所致），浏览器验收已另行覆盖 |
+| 证据 | 站点仓 `deploy/SSO-KEYCLOAK.md` §7.3 浏览器矩阵与 T_res；4A 仓 `npm run e2e:task-system` |
+| 备注 | 脚本矩阵历史成绩 20/20（T_res 0.61s）→ 19/20 → 19/20（隔离拓扑），FAIL 均为**动作 A T_res：Keycloak dev/H2 backchannel 投递间歇性丢失**（曾误记为"角色变化旧会话 401"，已更正；失败签名与判定见 [Keycloak联调记录 §2.6](Keycloak联调记录.md)）。站点侧 BC 处理本身零缺陷（token 到达即删，健康轮 T_res 0.232s）；**prod 模式复核为上线前必做项** |
 
 ### 2.2 `sasu-pilot-demo`（第 2 个试点，本轮新增）
 
@@ -52,7 +52,8 @@
 **结论：本轮第 3 个试点未完成。** 不给同一应用注册两个 client 凑数，不把参考系统盘点当试点。
 
 - **首选候选**：旧平台「揭榜挂帅·后台」（jbg admin，旧端口 30013）——自研 FastAPI、纯表单登录 + `/api/auth/verify` 中转、教师/管理员单一用户面，是旧平台里改造成标准 OIDC 代价最小的应用（见 [参考系统盘点（内部）](参考系统盘点（内部）.md) §5.1）。
-- **阻塞**：按本轮边界，改造旧应用需先出 1 页适配方案（sasid 中央会话与 Keycloak 唯一权威的冲突、登出层级从"iframe 广播"升级到 BC 端点、并存期会话迁移）并**停下等确认**，本轮未获确认；且旧平台 Python 运行环境未在本机验证。
+- **阻塞**：按本轮边界，改造旧应用需先出 1 页适配方案（sasid 中央会话与 Keycloak 唯一权威的冲突、登出层级从"iframe 广播"升级到 BC 端点、并存期会话迁移）并**停下等确认**；且旧平台 Python 运行环境未在本机验证。
+- **方案已出**：见 [第3试点-jbg-admin适配方案](第3试点-jbg-admin适配方案.md)（现状/冲突/迁移/验收/工作量/回滚，三选一决策点）——**待用户/学校选择，第 3 个试点未完成、Phase 1 不出口**。
 - **次选**：涂卡回收 omr（30012）、常规检查 checkup（30016），认证面同构，改造路径相同。
 - **不入选**：过程性评价 pe（数据层"姓名即主键"缺陷未修）、学生个人主页（撞家长端里程碑）、揭榜挂帅前台（免登录是产品语义）、egate/Casdoor（退役组件）。
 
@@ -60,7 +61,7 @@
 
 | 应用 | 协议 | 登出层级 | 最大残留秒数（实测） | 判定（≤5s） | 证据 |
 |---|---|---|---|---|---|
-| sasu-task-system（站点） | OIDC + BC logout | L1 + L3 | **0.78**（HTTP 下一次请求 401；DB `revoked_at` 口径 0.593） | PASS | 站点 `deploy/SSO-KEYCLOAK.md` §7.3 |
+| sasu-task-system（站点） | OIDC + BC logout | L1 + L3 | 健康轮 **0.61 / 0.78 / 0.232**（HTTP 口径）；**dev/H2 存在间歇性 BC 丢投**（3 轮中 2 轮 kick 后 120s 内未达，见 Keycloak联调记录 §2.6）——prod 复核前不得把 ≤5s 写成已闭环 | **PASS(健康轮)/待 prod 复核** | 站点 `deploy/SSO-KEYCLOAK.md` §7.3；4A Keycloak联调记录 §2.6 |
 | sasu-pilot-demo | OIDC + BC logout | L1 + L3 | **0.65 / 0.82 / 0.96 / 0.70**（四轮独立运行；BC logout 实际投递、jti 落账、会话 1→0） | PASS | 4A 仓 `npm run e2e:pilot-demo` 矩阵（8/8） |
 | 学生本地登录（站点） | 本地会话 | L1 | 不适用（无 IdP token，SSO 踢人不涉及） | — | 站点 e2e 用例 7 |
 | 管理员本地 break-glass（站点） | 本地会话 | L1 | 不适用（应急通道，1800 秒固定 TTL） | — | 站点 `deploy/SSO-KEYCLOAK.md` §140 |
