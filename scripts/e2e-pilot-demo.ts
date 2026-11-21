@@ -1,6 +1,7 @@
 /**
  * sasu-pilot-demo（第 2 个 OIDC 试点）真实联调：
- * PGlite broker(18080) + Keycloak 26.0.7(8082) + pilot demo(3001)，教师密码登录全链路。
+ * PGlite broker(18080) + Keycloak 26.0.7(8092，可用 PILOT_E2E_KC_PORT 覆盖) + pilot demo(3001)，教师密码登录全链路。
+ * 注意：8082 是用户/其他会话管理的共享 Keycloak，本脚本默认不与其争用（见 keycloak/realm/README.md）。
  *
  * 用例矩阵：未登录 302 → authorize(PKCE S256) → 完整登录显示 sub/active_persona →
  * state 重放 400 → 动作 A 踢人 T_res（BC logout 删会话）→ L1 前端登出。
@@ -29,7 +30,7 @@ import { hashPhone } from "../src/domain/phone.ts";
 import { hashPassword } from "../src/domain/password.ts";
 
 const BROKER_PORT = 18080;
-const KEYCLOAK_PORT = 8082;
+const KEYCLOAK_PORT = Number.parseInt(process.env.PILOT_E2E_KC_PORT ?? "8092", 10);
 const DEMO_PORT = 3001;
 const BROKER_URL = `http://127.0.0.1:${BROKER_PORT}`;
 const KEYCLOAK_URL = `http://127.0.0.1:${KEYCLOAK_PORT}`;
@@ -405,17 +406,17 @@ async function main(): Promise<void> {
     writeFileSync(join(root, "keycloak-import.log"), imported.output, "utf8");
     if (imported.code !== 0) throw new Error(`Keycloak import failed: ${imported.output.slice(-3000)}`);
 
-    // 守卫 1：start-dev 之前 8082 必须无人监听——否则 waitFor 会连到别的实例（本会话踩过：昨天的
-    // sasu-kc-browser 孤儿占着 8082，导致 import 正确却一直 "Client not found"）。
+    // 守卫 1：start-dev 之前该端口必须无人监听——否则 waitFor 会连到别人的实例（本会话踩过：
+    // 连到共享 8082 实例导致 import 正确却一直 "Client not found"）。
     try {
       const rogue = await fetch(`${KEYCLOAK_URL}/realms/${REALM}/.well-known/openid-configuration`, {
         signal: AbortSignal.timeout(1500),
       });
       if (rogue.ok) {
-        throw new Error("8082 已被另一个 Keycloak 实例占用：先 taskkill 遗留 java 再跑本脚本");
+        throw new Error(`端口 ${KEYCLOAK_PORT} 已被另一个 Keycloak 实例占用：换 PILOT_E2E_KC_PORT 或先清掉遗留 java`);
       }
     } catch (error) {
-      if (error instanceof Error && error.message.includes("8082")) throw error;
+      if (error instanceof Error && error.message.includes(`端口 ${KEYCLOAK_PORT}`)) throw error;
     }
 
     keycloakProcess = startProcess(
@@ -443,9 +444,9 @@ async function main(): Promise<void> {
       }
     }
     if (canaryText.includes("Client not found")) {
-      throw new Error("当前 8082 实例的 realm 里没有 sasu-pilot-demo（连到了错误实例或导入丢失）");
+      throw new Error("当前 Keycloak 实例的 realm 里没有 sasu-pilot-demo（连到了错误实例或导入丢失）");
     }
-    console.log("[canary] pilot client 在当前 8082 实例上存在 ✓");
+    console.log("[canary] pilot client 在当前 Keycloak 实例上存在 ✓");
 
     // 守卫 3：demo 端口也不能被占（否则 waitFor 探到的是旧 demo，测试结果全错）
     try {

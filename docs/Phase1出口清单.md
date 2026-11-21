@@ -42,8 +42,8 @@
 | 本地会话 | HttpOnly + SameSite=Lax + TTL 1800 秒 Cookie；页面显示 sub / person_id / active_persona |
 | 登出 | L1（删服务端会话 + 清 Cookie + end_session 带 id_token_hint，no-store）+ L3（`POST /backchannel-logout`，05 §3.3 全口径校验：RS256/JWKS、iss、aud、exp/iat/nbf、events、**拒 nonce**、jti≤255 幂等、sid/sub 至少其一） |
 | 离线测试 | `npm test`：**20/20 全过**（mock JWKS + 假 token 端点，零网络） |
-| 脚本 E2E | 4A 仓 `npm run e2e:pilot-demo`：**8/8 全 PASS**（broker 18080 + Keycloak 8082 + demo 3001 全链路；2026-11-21 三轮独立运行 T_res 分别 0.65 / 0.82 / 0.96 秒） |
-| 浏览器验收 | IAB 真实浏览器：未登录 302 → Keycloak 登录页（PKCE S256/nonce/state 可见）→ 教师密码登录 → 个人页显示 sub=person_id（UUIDv7）/ active_persona=staff / 会话剩余 1800s；「登出（全局）」→ end_session → 回登录页且 SSO Cookie 已清，**PASS**。管理员踢人项：Keycloak 会话终止已验证（admin logout 204、sessions 清空），但本机临时 Keycloak 实例的管理面用户检索异常（恒返回空），浏览器场景未能复现 kick 观测——**该结论以脚本化 E2E 三轮为准** |
+| 脚本 E2E | 4A 仓 `npm run e2e:pilot-demo`：**8/8 全 PASS**（broker 18080 + Keycloak 8092[独立端口，不占共享 8082] + demo 3001；2026-11-21 四轮运行 T_res = 0.65 / 0.82 / 0.96 / 0.70 秒） |
+| 浏览器验收 | IAB 真实浏览器：未登录 302 → Keycloak 登录页（PKCE S256/nonce/state 可见）→ 教师密码登录 → 个人页显示 sub=person_id（UUIDv7）/ active_persona=staff / 会话剩余 1800s；「登出（全局）」→ end_session → 回登录页且 SSO Cookie 已清，**PASS**。管理员踢人项：Keycloak 会话终止已验证（admin logout 204、sessions 清空），但浏览器场景的 kick 观测受本机共享 Keycloak 实例（8082，用户/其他会话管理）干扰——**该结论以脚本化 E2E 四轮为准** |
 | 测试账号（虚构） | 教师 138****0031（staff persona） |
 | 备注 | realm client secret 仅由 `${SASU_PILOT_DEMO_CLIENT_SECRET}` 注入 |
 
@@ -61,7 +61,7 @@
 | 应用 | 协议 | 登出层级 | 最大残留秒数（实测） | 判定（≤5s） | 证据 |
 |---|---|---|---|---|---|
 | sasu-task-system（站点） | OIDC + BC logout | L1 + L3 | **0.78**（HTTP 下一次请求 401；DB `revoked_at` 口径 0.593） | PASS | 站点 `deploy/SSO-KEYCLOAK.md` §7.3 |
-| sasu-pilot-demo | OIDC + BC logout | L1 + L3 | **0.65 / 0.82 / 0.96**（三轮独立运行；BC logout 实际投递、jti 落账、会话 1→0） | PASS | 4A 仓 `npm run e2e:pilot-demo` 矩阵（8/8） |
+| sasu-pilot-demo | OIDC + BC logout | L1 + L3 | **0.65 / 0.82 / 0.96 / 0.70**（四轮独立运行；BC logout 实际投递、jti 落账、会话 1→0） | PASS | 4A 仓 `npm run e2e:pilot-demo` 矩阵（8/8） |
 | 学生本地登录（站点） | 本地会话 | L1 | 不适用（无 IdP token，SSO 踢人不涉及） | — | 站点 e2e 用例 7 |
 | 管理员本地 break-glass（站点） | 本地会话 | L1 | 不适用（应急通道，1800 秒固定 TTL） | — | 站点 `deploy/SSO-KEYCLOAK.md` §140 |
 
