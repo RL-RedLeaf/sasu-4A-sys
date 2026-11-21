@@ -18,6 +18,7 @@
 | [登录与账号设计](docs/登录与账号设计.md) | 技术版设计：手机号登录、认领码发放、多孩/教师兼家长处理、生命周期、审计清单 |
 | [Keycloak 联调记录](docs/Keycloak联调记录.md) | 2026-11-20 真实 Keycloak 26.0.7 的工具链、验证矩阵、realm 导入与未覆盖边界 |
 | [钉钉联调记录](docs/钉钉联调记录.md) | 钉钉 connector 的 mock 覆盖、未实现边界（Stream/Keycloak 运行态联调）与待决策 |
+| [参考系统盘点（内部）](docs/参考系统盘点（内部）.md) | 旧平台参考包脱敏盘点：应用清单、sasid 会话模型与 person/persona 对照、试点候选分层（内部材料，非学校评审件） |
 
 ### Phase 0 工具箱（`docs/phase0/`）
 
