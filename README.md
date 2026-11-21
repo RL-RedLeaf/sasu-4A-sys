@@ -115,9 +115,11 @@ npm test          # 不需要 Docker / 真实数据库
 
 - `sub` 固定为 `person_id`（UUIDv7），不是 Keycloak 的 federated storage id；
 
-> **已知阻塞（2026-11-21）**：Keycloak 联邦用户是只读的，Admin API 无法给
-> `sasu-broker` 用户分配 `sasu-task-system` 的 client roles；站点因此按
-> “无角色”拒绝准接入。详见 `keycloak-spi/README.md` 的“联邦用户角色映射只读”一节。
+> **已知阻塞（2026-11-21，已关闭）**：Keycloak 联邦用户是只读的，Admin API 无法给
+> `sasu-broker` 用户分配 `sasu-task-system` 的 client roles；处理结论是不改 SPI，
+> 站点授权改用站点本地 `sso_access` 名单（Keycloak 对该 client 只认证），对应角色与
+> mapper 已从 realm 删除。详见 `keycloak-spi/README.md` 的“联邦用户角色映射只读”一节
+> 与 `keycloak/realm/README.md`。
 - `active_persona` / `current_student_id` 来自当前 Keycloak 会话 notes，应用不得自行拼接；
 - 登出由 Keycloak `end_session_endpoint` 或 Admin API 完成；broker 只记录实测残留，不伪造本地撤销；
 - 身份切换由 `POST /realms/sasu/sasu/switch-persona` 写回当前 Keycloak 会话，客户端用 refresh token 取新 access token；旧 token 的残留上限仍是 access TTL；

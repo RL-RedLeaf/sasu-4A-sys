@@ -209,3 +209,20 @@ Keycloak 对该 client 只认证（`sub` / `active_persona` / `sid`），授权�
 教师/管理员 SSO 在新授权模型下的真实 JIT 与踢人 `T_res` 仍以站点仓库本轮联调记录为准。
 `SASU_BROKER_URL`、`SASU_INTERNAL_API_TOKEN`、`SASU_BROKER_ADMIN_CLIENT_SECRET`。
 导入前按 `keycloak/realm/README.md` 设置；secret 不得提交。
+
+### 2.6 站点真实浏览器验收与脚本 e2e 结果（2026-11-21）
+
+功能分支合并回 main 后（4A `044515d`，站点 `97c11e8`），在便携 MySQL + Keycloak 26.0.7/H2（8082）
++ PGlite broker（18080）+ 站点 API/Vite（3000/5173）的完整真实链路上完成验收：
+
+- `npm run e2e:task-system`：**19/20**。唯一 FAIL 是动作 A 的 T_res：本轮观测到一次
+  backchannel 投递延迟 ≈124.5 秒（kick 08:16:59.351 → 会话撤销 08:19:03.865，超出脚本
+  120 秒观测窗；期间角色变更/停用等站点内撤销路径全部正常）。判断为 dev 模式 Keycloak
+  （H2）同一用户多会话并发投递的偶发延迟，待 prod 模式复核（见站点仓库
+  `docs/Phase1-统一认证试点验收报告.md` §5/§9）。
+- 真实浏览器（Playwright，场景隔离上下文）16 场景全过；动作 A 踢人
+  **T_res（HTTP）=0.78 秒、T_res（DB）=0.593 秒**，`sso_logout_jtis` 落回执
+  （T0+0.595s）——L3 backchannel 在真实 KC→站点链路首次实测通过。
+- 浏览器端另实测：L1 登出后 Keycloak 免密直通消失（end_session 确已终结会话）、
+  粘性禁用、名单角色变更旧会话 401、`sasu_token` httpOnly+SameSite=Lax+1800 秒 TTL。
+- 完整矩阵与证据（截图/请求日志/T_res 口径）见站点仓库 `docs/Phase1-统一认证试点验收报告.md`。
