@@ -82,6 +82,17 @@ Keycloak 的外部存储用户 id 形如 `f:<component>:<person_id>`，冒号是
 - 不能把 `f:...` 的冒号编码成 `%3A`，否则 Keycloak 26.0.7 会返回 404；
 - Admin client 只申请 `manage-users` / `view-users`，不授予 realm-admin。
 
+### 联邦用户角色映射只读（2026-11-21 实测）
+
+`SasuUserAdapter` 继承 `AbstractUserAdapter`，其 `grantRole` / `deleteRoleMapping`
+默认抛 `ReadOnlyException`。用 Admin API 给联邦用户分配 `sasu-task-system` 的
+`task-system-teacher` 时，Keycloak 返回 `unknown_error`，服务端日志为
+`SasuUserAdapter$ReadOnlyStorageException: SASU federated user storage is read-only`。
+
+因此当前部署下 **client roles 无法分配给联邦用户**，站点会按规则拒绝准入（`roles` 为空）。
+修复只能落在 Keycloak/SPI（例如让角色映射持久化到 Keycloak 本地存储）；
+不得在站点改按用户名/手机号匹配，也不得取消 `roles` 校验。
+
 ## Realm 导入
 
 `keycloak/realm/sasu-realm.json` 是清洗后的 26.0.7 导出，包含 `sasu-browser`、

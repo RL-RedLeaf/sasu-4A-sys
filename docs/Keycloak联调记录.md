@@ -179,5 +179,27 @@ access_log /var/log/nginx/access.log sasu_safe;
 > `Backchannel logout URL is not a valid URL; A redirect URI is not a valid URI`。
 > 正确做法见 `keycloak/realm/README.md`：把五项占位符替换到仓库外临时文件后再
 > `import --file <rendered>`。渲染文件不得提交。
+
+### 2.5 站点 SSO 联调结果与阻塞（2026-11-21）
+
+已实测（临时 Keycloak 26.0.7 + H2，端口 8082；broker 为 PGlite，端口 18080）：
+
+| 检查项 | 结果 |
+|---|---|
+| realm 导入 | 修复 `roles.client["sasu-task-system"]` 与占位符渲染后导入成功 |
+| 登录页 | 返回 `sasu-task-system` 登录表单 |
+| 教师密码登录 | 触发 persona 选择页，返回 staff + guardian 两个身份 |
+| token 交换 | 200；ID token 含 `sub` / `active_persona=staff` / `sid` |
+| 站点回调 | 无 `roles` 时 302 到 `/login?sso_error=not_provisioned`，未 JIT 建号 |
+
+**阻塞（未解决）**：用 Admin API 给联邦用户分配 `task-system-teacher` 时 Keycloak
+返回 `unknown_error`，服务端日志为
+`cn.edu.sasu.keycloak.SasuUserAdapter$ReadOnlyStorageException: SASU federated user storage is read-only`
+（`ClientRoleMappingsResource.addClientRoleMapping` → `AbstractUserAdapter.grantRole`）。
+因此当前真实 token 的 `roles` 为空，站点正确地拒绝准入，**不能**把教师 JIT 成功写成实测结论。
+
+结论：这是 Keycloak/SPI 的联邦用户角色映射设计问题，只能通过让角色映射落在 Keycloak
+本地存储（或调整 SPI adapter）解决；不得在站点放宽 client role 校验，也不得改按用户名/手机号匹配。
+在修复并重新跑通前，教师/管理员 SSO 的真实 JIT 与踢人 `T_res` 均为**未实测**。
 `SASU_BROKER_URL`、`SASU_INTERNAL_API_TOKEN`、`SASU_BROKER_ADMIN_CLIENT_SECRET`。
 导入前按 `keycloak/realm/README.md` 设置；secret 不得提交。
