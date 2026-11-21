@@ -404,24 +404,6 @@
           "containerId": "778f7d68-5035-45b0-b795-e6b68033b9af",
           "attributes": {}
         }
-      ],
-      "sasu-task-system": [
-        {
-          "name": "task-system-teacher",
-          "description": "允许以教师身份进入 SASU 校园任务平台",
-          "composite": false,
-          "clientRole": true,
-          "attributes": {},
-          "containerId": "b8f0a2c1-6f0e-4d2a-9d55-1c2f3e4a5b60"
-        },
-        {
-          "name": "task-system-admin",
-          "description": "允许以管理员身份进入 SASU 校园任务平台",
-          "composite": false,
-          "clientRole": true,
-          "attributes": {},
-          "containerId": "b8f0a2c1-6f0e-4d2a-9d55-1c2f3e4a5b60"
-        }
       ]
     }
   },
@@ -937,25 +919,6 @@
       "authenticationFlowBindingOverrides": {},
       "fullScopeAllowed": true,
       "nodeReRegistrationTimeout": -1,
-      "protocolMappers": [
-        {
-          "id": "0f9a2f5e-3c61-4a7e-9d2b-7c1e5a8f6d31",
-          "name": "task-system-client-roles",
-          "protocol": "openid-connect",
-          "protocolMapper": "oidc-usermodel-client-role-mapper",
-          "consentRequired": false,
-          "config": {
-            "introspection.token.claim": "true",
-            "multivalued": "true",
-            "user.attribute": "foo",
-            "id.token.claim": "true",
-            "access.token.claim": "true",
-            "claim.name": "roles",
-            "jsonType.label": "String",
-            "usermodel.clientRoleMapping.clientId": "sasu-task-system"
-          }
-        }
-      ],
       "defaultClientScopes": [
         "web-origins",
         "acr",

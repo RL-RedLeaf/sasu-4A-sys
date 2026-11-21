@@ -89,9 +89,11 @@ Keycloak 的外部存储用户 id 形如 `f:<component>:<person_id>`，冒号是
 `task-system-teacher` 时，Keycloak 返回 `unknown_error`，服务端日志为
 `SasuUserAdapter$ReadOnlyStorageException: SASU federated user storage is read-only`。
 
-因此当前部署下 **client roles 无法分配给联邦用户**，站点会按规则拒绝准入（`roles` 为空）。
-修复只能落在 Keycloak/SPI（例如让角色映射持久化到 Keycloak 本地存储）；
-不得在站点改按用户名/手机号匹配，也不得取消 `roles` 校验。
+因此当前部署下 **client roles 无法分配给联邦用户**。
+2026-11-21 处理结论：**不改 SPI**（`SasuUserAdapter` 保持只读），站点授权已从
+Keycloak client roles 改为站点本地 `sso_access` 名单，`task-system-teacher` /
+`task-system-admin` 与对应 mapper 已从 realm 删除；本条只作为历史边界记录保留。
+不得在站点改按用户名/手机号匹配。
 
 ## Realm 导入
 

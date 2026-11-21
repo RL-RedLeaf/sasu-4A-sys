@@ -92,41 +92,44 @@ OIDC 试点使用。学生仍走站点本地登录，家长在该站点没有角
 | 默认 scope | `sasu-claims`（含 `sub` / `active_persona` / `current_student_id` / `tenant_id` 等） |
 | 敏感值 | `SASU_TASK_SYSTEM_ORIGIN` + `${SASU_TASK_SYSTEM_CLIENT_SECRET}` 占位符，无真实 secret |
 
-用途与映射边界：
+用途与映射边界（2026-11-21 更新：授权改由站点本地名单决定）：
 
-- 站点只按 ID token 的 `sub`（= `person_id`）做 JIT 映射；首次 SSO 登录由站点自动建号，
-  broker 与 Keycloak 不直接写站点数据库；
-- 准入只看 client roles：`task-system-teacher` → 站点 `TEACHER`，
-  `task-system-admin` → 站点 `ADMIN`（同时存在时管理员优先）；两者都没有 → 403；
+- Keycloak 对 `sasu-task-system` **只做认证**：校验 `sub`（= `person_id`）、
+  `active_persona=staff` 与会话 `sid`；不再承载站点授权；
+- 站点准入与角色由站点本地 `sso_access` 名单决定（`person_id` → `TEACHER`/`ADMIN` +
+  `ACTIVE`/`DISABLED`）；名单中没有该 `person_id` 或状态非 `ACTIVE` → 站点 403；
 - 站点业务角色仍取本地 `users.role`，不把 Keycloak persona 当业务角色；
-- 试点仅允许 `active_persona=staff`；角色变化在**下一次 SSO 登录**时同步到本地并写审计；
-- 未分配 client role、persona 非 staff 或账号已禁用时，站点返回 403。
+- **不要再给联邦用户分配 `sasu-task-system` 的 client roles**：realm 已删除
+  `task-system-teacher` / `task-system-admin` 与 `task-system-client-roles` mapper，
+  SPI 的 `SasuUserAdapter` 保持只读（本轮不再尝试让联邦用户可写角色）；
+- persona 非 staff 或账号已禁用时，站点同样返回 403。
 
 **未联调项**：真实浏览器授权码回跳、站点对 ID token/JWKS 的验签、Keycloak 到站点
 `backchannel-logout` 的实际投递与 5 秒内失效、站点应用会话 TTL/本地登出跳转，均尚未在
 真实 Keycloak + 站点 MySQL 环境中验证；本期不得把 mock 单测写成 L3 实测结论。
 
-### 2.4 client roles 与 JIT 边界（2026-11-21，未联调）
+### 2.4 client roles 已从 realm 删除（2026-11-21 决策）
 
-realm 中 `sasu-task-system` 新增两个 client role：
+上一轮为站点准入在 `sasu-task-system` 上引入的 `task-system-teacher` /
+`task-system-admin` 两个 client role 与 `task-system-client-roles` mapper
+（`oidc-usermodel-client-role-mapper`）**已从 realm JSON 删除**：
 
-| client role | 站点映射 | 说明 |
-|---|---|---|
-| `task-system-teacher` | `users.role=TEACHER` | 教师准入 |
-| `task-system-admin` | `users.role=ADMIN` | 管理员准入；与 teacher 同时存在时管理员优先 |
+- 原因：联邦用户的角色映射落在 Keycloak 本地存储这条路走不通（见 §2.5 阻塞），
+  且站点不应依赖 Keycloak 承载业务授权。2026-11-21 起站点改为本地
+  `sso_access` 名单（`person_id` + `role` + `status`）决定
+  准入与角色，Keycloak 只认证。
+- 因此 **不要再给任何用户分配 `sasu-task-system` 的 client roles**，也不要在
+  client 上重建 `roles` mapper；ID token 中不会出现站点授权声明，站点也不再读取。
+- `roles` client scope 仍会写出 `resource_access.<client>.roles`（恒为空），
+  站点不把它当准入依据。
 
-ID token 的 `roles` 平铺声明由 client 上的 `task-system-client-roles`
-（`oidc-usermodel-client-role-mapper`，`claim.name=roles`，`id.token.claim=true`）写入。
-`roles` scope 自带的 `resource_access.<client>.roles` 仅作兼容兜底。
-
-JIT 边界：
+JIT 边界（不变）：
 
 - **建号只发生在站点**：`completeLogin` 校验 ID token 后按 `sub` 查本地用户，
   找不到才创建；Keycloak/broker 不感知站点用户表，也不代建号。
 - 并发首登由站点 `users.sasu_person_id` 唯一约束兜底：冲突后重查并复用，不产生第二条。
-- 撤权以 Keycloak 角色为准：移除 client role 后，用户下一次登录被 403；
-  已存在的站点会话按本地 `sid` 撤销或等待最长 1800 秒过期，不在每次请求信任 token 角色。
-- 以上仅为代码与 realm 契约，**未在真实 Keycloak 中核对 `roles` 声明，也未跑浏览器 JIT 首登**。
+- 撤权以站点 `sso_access` 为准：删除或禁用名单后，用户下一次登录被 403；
+- SPI 的 `SasuUserAdapter` 保持只读，本轮不修改 SPI 角色写方法。
 
 ### 2.3 查询参数日志边界（上线硬要求）
 
@@ -192,14 +195,17 @@ access_log /var/log/nginx/access.log sasu_safe;
 | token 交换 | 200；ID token 含 `sub` / `active_persona=staff` / `sid` |
 | 站点回调 | 无 `roles` 时 302 到 `/login?sso_error=not_provisioned`，未 JIT 建号 |
 
-**阻塞（未解决）**：用 Admin API 给联邦用户分配 `task-system-teacher` 时 Keycloak
+**阻塞（2026-11-21 已按新方案关闭）**：用 Admin API 给联邦用户分配 `task-system-teacher` 时 Keycloak
 返回 `unknown_error`，服务端日志为
 `cn.edu.sasu.keycloak.SasuUserAdapter$ReadOnlyStorageException: SASU federated user storage is read-only`
 （`ClientRoleMappingsResource.addClientRoleMapping` → `AbstractUserAdapter.grantRole`）。
-因此当前真实 token 的 `roles` 为空，站点正确地拒绝准入，**不能**把教师 JIT 成功写成实测结论。
+真实 token 的 `roles` 为空，站点正确地拒绝准入。
 
-结论：这是 Keycloak/SPI 的联邦用户角色映射设计问题，只能通过让角色映射落在 Keycloak
-本地存储（或调整 SPI adapter）解决；不得在站点放宽 client role 校验，也不得改按用户名/手机号匹配。
-在修复并重新跑通前，教师/管理员 SSO 的真实 JIT 与踢人 `T_res` 均为**未实测**。
+**处理结论（不再修 SPI）**：不改 `SasuUserAdapter` 的只读约束，也不让联邦用户可写角色；
+站点准入从"Keycloak client roles"改为**站点本地 `sso_access` 名单**（§2.4），
+`task-system-teacher` / `task-system-admin` 与对应 mapper 已从 realm 删除。
+Keycloak 对该 client 只认证（`sub` / `active_persona` / `sid`），授权由站点决定；
+不得在站点放宽 sub 校验，也不得改按用户名/手机号匹配。
+教师/管理员 SSO 在新授权模型下的真实 JIT 与踢人 `T_res` 仍以站点仓库本轮联调记录为准。
 `SASU_BROKER_URL`、`SASU_INTERNAL_API_TOKEN`、`SASU_BROKER_ADMIN_CLIENT_SECRET`。
 导入前按 `keycloak/realm/README.md` 设置；secret 不得提交。
