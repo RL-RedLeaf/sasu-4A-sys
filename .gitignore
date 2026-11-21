@@ -38,3 +38,5 @@ ref/
 .vscode/
 .DS_Store
 Thumbs.db
+/.playwright-mcp
+/evidence
