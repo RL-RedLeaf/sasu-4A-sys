@@ -404,6 +404,24 @@
           "containerId": "778f7d68-5035-45b0-b795-e6b68033b9af",
           "attributes": {}
         }
+      ],
+      "sasu-task-system": [
+        {
+          "name": "task-system-teacher",
+          "description": "允许以教师身份进入 SASU 校园任务平台",
+          "composite": false,
+          "clientRole": true,
+          "attributes": {},
+          "containerId": "b8f0a2c1-6f0e-4d2a-9d55-1c2f3e4a5b60"
+        },
+        {
+          "name": "task-system-admin",
+          "description": "允许以管理员身份进入 SASU 校园任务平台",
+          "composite": false,
+          "clientRole": true,
+          "attributes": {},
+          "containerId": "b8f0a2c1-6f0e-4d2a-9d55-1c2f3e4a5b60"
+        }
       ]
     }
   },
@@ -938,24 +956,6 @@
           }
         }
       ],
-      "roles": {
-        "client": {
-          "task-system-teacher": {
-            "name": "task-system-teacher",
-            "description": "允许以教师身份进入 SASU 校园任务平台",
-            "composite": false,
-            "clientRole": true,
-            "attributes": {}
-          },
-          "task-system-admin": {
-            "name": "task-system-admin",
-            "description": "允许以管理员身份进入 SASU 校园任务平台",
-            "composite": false,
-            "clientRole": true,
-            "attributes": {}
-          }
-        }
-      },
       "defaultClientScopes": [
         "web-origins",
         "acr",

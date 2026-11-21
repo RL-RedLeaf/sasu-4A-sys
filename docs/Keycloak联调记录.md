@@ -173,5 +173,11 @@ access_log /var/log/nginx/access.log sasu_safe;
 ## 5. 配置边界
 
 `keycloak/realm/sasu-realm.json` 中的所有真实值已替换为环境变量占位符：
+
+> **导入前必须先渲染占位符。** 2026-11-21 实测：Keycloak 26.0.7 **不会**展开
+> `${SASU_*}`；直接 import 会报
+> `Backchannel logout URL is not a valid URL; A redirect URI is not a valid URI`。
+> 正确做法见 `keycloak/realm/README.md`：把五项占位符替换到仓库外临时文件后再
+> `import --file <rendered>`。渲染文件不得提交。
 `SASU_BROKER_URL`、`SASU_INTERNAL_API_TOKEN`、`SASU_BROKER_ADMIN_CLIENT_SECRET`。
 导入前按 `keycloak/realm/README.md` 设置；secret 不得提交。

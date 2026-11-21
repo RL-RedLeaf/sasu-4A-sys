@@ -14,6 +14,10 @@
 
 ## 导入
 
+> **Keycloak 不会展开 `${...}` 占位符**。导入前必须先把占位符渲染成临时文件
+> （不要提交渲染结果），否则 Keycloak 会以
+> “Backchannel logout URL is not a valid URL / A redirect URI is not a valid URI” 拒绝导入。
+
 先在当前进程设置五项环境变量，再执行：
 
 ```powershell
@@ -23,9 +27,24 @@ $env:SASU_BROKER_ADMIN_CLIENT_SECRET = "<Keycloak service account secret>"
 $env:SASU_TASK_SYSTEM_ORIGIN = "https://tasks.example.edu.cn"
 $env:SASU_TASK_SYSTEM_CLIENT_SECRET = "<sasu-task-system client secret>"
 
+$rendered = Join-Path $env:TEMP "sasu-realm.rendered.json"
+$realm = Get-Content -Raw "keycloak/realm/sasu-realm.json"
+$map = @{
+  "`${SASU_BROKER_URL}" = $env:SASU_BROKER_URL
+  "`${SASU_INTERNAL_API_TOKEN}" = $env:SASU_INTERNAL_API_TOKEN
+  "`${SASU_BROKER_ADMIN_CLIENT_SECRET}" = $env:SASU_BROKER_ADMIN_CLIENT_SECRET
+  "`${SASU_TASK_SYSTEM_ORIGIN}" = $env:SASU_TASK_SYSTEM_ORIGIN
+  "`${SASU_TASK_SYSTEM_CLIENT_SECRET}" = $env:SASU_TASK_SYSTEM_CLIENT_SECRET
+}
+foreach ($key in $map.Keys) { $realm = $realm.Replace($key, $map[$key]) }
+Set-Content -LiteralPath $rendered -Value $realm -Encoding utf8
+
 $env:JAVA_HOME = "C:\Users\guyuh\AppData\Roaming\.minecraft\runtime\java-runtime-gamma-snapshot"
-& "<KEYCLOAK_HOME>\bin\kc.bat" import --file keycloak/realm/sasu-realm.json --optimized
+& "<KEYCLOAK_HOME>\bin\kc.bat" import --file $rendered --optimized
 ```
+
+渲染后的 `sasu-realm.rendered.json` 只允许放在仓库外临时目录；不要写回仓库、
+不要提交，也不要把真实 secret 留在 shell 历史或日志里。
 
 本机沙箱若用自定义 H2 URL，必须保留 `NON_KEYWORDS=VALUE`；这是 Keycloak 26.0.7
 H2 迁移的需要，不是业务配置。
@@ -41,7 +60,9 @@ H2 迁移的需要，不是业务配置。
 5. `sasu-portal` 的 redirect URI / web origin 不含测试专用地址，生产回调按实际域名替换。
 6. `sasu-task-system` 的 redirect URI、post logout URI、backchannel logout URL 均指向
    实际站点 origin，且 `defaultClientScopes` 含 `sasu-claims`。
-7. `sasu-task-system` 的 `Roles` 页签存在 `task-system-teacher` / `task-system-admin`；
+7. `Clients → sasu-task-system → Roles` 页签存在 `task-system-teacher` / `task-system-admin`
+   （realm JSON 的正确位置是 `roles.client["sasu-task-system"]`，不是 client 对象内的
+   `roles` 字段；写错会让 Keycloak 直接拒绝导入）；
    `Client scopes → dedicated`（或 client 的 Mappers）存在 `task-system-client-roles`，
    `claim.name=roles` 且 `id.token.claim=true`。
 
