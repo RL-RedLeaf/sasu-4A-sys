@@ -72,6 +72,22 @@ function locateKeycloak(): string {
   );
 }
 
+function renderRealm(source: string, env: NodeJS.ProcessEnv): string {
+  let text = readFileSync(source, "utf8");
+  const replacements: Record<string, string | undefined> = {
+    "${SASU_BROKER_URL}": env.SASU_BROKER_URL,
+    "${SASU_INTERNAL_API_TOKEN}": env.SASU_INTERNAL_API_TOKEN,
+    "${SASU_BROKER_ADMIN_CLIENT_SECRET}": env.SASU_BROKER_ADMIN_CLIENT_SECRET,
+    "${SASU_TASK_SYSTEM_ORIGIN}": env.SASU_TASK_SYSTEM_ORIGIN,
+    "${SASU_TASK_SYSTEM_CLIENT_SECRET}": env.SASU_TASK_SYSTEM_CLIENT_SECRET,
+  };
+  for (const [placeholder, value] of Object.entries(replacements)) {
+    if (!value) throw new Error(`missing realm placeholder value: ${placeholder}`);
+    text = text.replaceAll(placeholder, value);
+  }
+  return text;
+}
+
 function javaHome(): string {
   const fromEnv = process.env.JAVA_HOME?.trim();
   if (fromEnv && existsSync(join(fromEnv, "bin", "java.exe"))) return fromEnv;
@@ -403,6 +419,8 @@ async function main(): Promise<void> {
       SASU_BROKER_URL: BROKER_URL,
       SASU_INTERNAL_API_TOKEN: INTERNAL_TOKEN,
       SASU_BROKER_ADMIN_CLIENT_SECRET: "e2e-not-used-for-login",
+      SASU_TASK_SYSTEM_ORIGIN: "http://localhost:5173",
+      SASU_TASK_SYSTEM_CLIENT_SECRET: "e2e-task-system-secret-not-used",
     };
     const kcBat = join(keycloakHome, "bin", "kc.bat");
 
@@ -415,9 +433,11 @@ async function main(): Promise<void> {
       throw new Error(`Keycloak build failed (${build.code}): ${build.output.slice(-4000)}`);
     }
 
+    const renderedRealm = join(root, "sasu-realm.rendered.json");
+    writeFileSync(renderedRealm, renderRealm(realmFile, kcEnv), "utf8");
     const imported = await runOnce(
       "cmd.exe",
-      ["/d", "/c", kcBat, "import", "--file", realmFile, "--optimized"],
+      ["/d", "/c", kcBat, "import", "--file", renderedRealm, "--optimized"],
       { cwd: keycloakHome, env: kcEnv },
     );
     writeFileSync(importLog, imported.output, "utf8");
