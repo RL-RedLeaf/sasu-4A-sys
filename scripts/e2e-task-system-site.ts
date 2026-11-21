@@ -35,10 +35,12 @@ import { hashPhone } from "../src/domain/phone.ts";
 import { hashPassword } from "../src/domain/password.ts";
 
 const BROKER_PORT = 18080;
-const KEYCLOAK_PORT = 8082;
+/** Keycloak 端口默认 8092：8082 是用户/其他会话管理的共享实例，本脚本不与其争用（可用 E2E_KEYCLOAK_PORT 覆盖）。 */
+const KEYCLOAK_PORT = Number.parseInt(process.env.E2E_KEYCLOAK_PORT ?? "8092", 10);
 const BROKER_URL = `http://127.0.0.1:${BROKER_PORT}`;
 const KEYCLOAK_URL = `http://127.0.0.1:${KEYCLOAK_PORT}`;
-const SITE_URL = "http://127.0.0.1:3000";
+/** 站点 API 地址默认 3000；多会话并行时可用 E2E_SITE_URL 指到自己的实例（如 3002）。 */
+const SITE_URL = process.env.E2E_SITE_URL?.trim() || "http://127.0.0.1:3000";
 const REALM = "sasu";
 const CLIENT_ID = "sasu-task-system";
 /**
@@ -89,6 +91,9 @@ function renderRealm(source: string, env: NodeJS.ProcessEnv): string {
     "${SASU_BROKER_ADMIN_CLIENT_SECRET}": env.SASU_BROKER_ADMIN_CLIENT_SECRET,
     "${SASU_TASK_SYSTEM_ORIGIN}": env.SASU_TASK_SYSTEM_ORIGIN,
     "${SASU_TASK_SYSTEM_CLIENT_SECRET}": env.SASU_TASK_SYSTEM_CLIENT_SECRET,
+    // 本脚本不跑 pilot demo，但 realm 里已登记该 client，渲染时给占位值即可
+    "${PILOT_ORIGIN}": env.PILOT_ORIGIN,
+    "${SASU_PILOT_DEMO_CLIENT_SECRET}": env.SASU_PILOT_DEMO_CLIENT_SECRET,
   };
   for (const [placeholder, value] of Object.entries(replacements)) {
     if (!value) throw new Error(`missing realm placeholder value: ${placeholder}`);
@@ -428,6 +433,8 @@ async function main(): Promise<void> {
       // 回调/登出回跳/backchannel 全部指向站点 API 本体（联调拓扑；生产为站点 origin）
       SASU_TASK_SYSTEM_ORIGIN: SITE_URL,
       SASU_TASK_SYSTEM_CLIENT_SECRET: TASK_SYSTEM_SECRET,
+      PILOT_ORIGIN: "http://127.0.0.1:3001",
+      SASU_PILOT_DEMO_CLIENT_SECRET: "unused-in-this-script",
     };
     const kcBat = join(keycloakHome, "bin", "kc.bat");
 
@@ -445,13 +452,52 @@ async function main(): Promise<void> {
     writeFileSync(join(root, "keycloak-import.log"), imported.output, "utf8");
     if (imported.code !== 0) throw new Error(`Keycloak import failed: ${imported.output.slice(-3000)}`);
 
+    // 守卫：start-dev 之前该端口必须无人监听——否则 waitFor 会连到别人的实例，
+    // 症状是 import 正确却一直 "Client not found"（8082 共享实例上踩过）。
+    try {
+      const rogue = await fetch(`${KEYCLOAK_URL}/realms/${REALM}/.well-known/openid-configuration`, {
+        signal: AbortSignal.timeout(1500),
+      });
+      if (rogue.ok) {
+        throw new Error(`端口 ${KEYCLOAK_PORT} 已被另一个 Keycloak 实例占用：换 E2E_KEYCLOAK_PORT 或先清掉遗留 java`);
+      }
+    } catch (error) {
+      if (error instanceof Error && error.message.includes(`端口 ${KEYCLOAK_PORT}`)) throw error;
+    }
+
     keycloakProcess = startProcess(
       "cmd.exe",
-      // start-dev 不接受 --optimized（见 keycloak/realm/README.md 的坑）；优化构建已被 kc build 固化
-      ["/d", "/c", kcBat, "start-dev", `--http-port=${KEYCLOAK_PORT}`, "--hostname-strict=false"],
-      { cwd: keycloakHome, env: kcEnv, logFile: join(root, "keycloak.log") },
+      // start-dev 不接受 --optimized（见 keycloak/realm/README.md 的坑）；优化构建已被 kc build 固化。
+      // --log-file 直写文件：java 孙进程的 stdout 在 Windows 下不进管道，stdout 捕获不完整（实测）。
+      [
+        "/d", "/c", kcBat, "start-dev", `--http-port=${KEYCLOAK_PORT}`, "--hostname-strict=false",
+        "--log=file", `--log-file=${join(root, "keycloak-server.log")}`,
+      ],
+      // 单分类 DEBUG（无逗号：cmd 会把逗号当参数分隔符）——抓 backchannel 投递细节
+      { cwd: keycloakHome, env: { ...kcEnv, KC_LOG_LEVEL: "org.keycloak.protocol:DEBUG" }, logFile: join(root, "keycloak.log") },
     );
     await waitFor(`${KEYCLOAK_URL}/realms/${REALM}/.well-known/openid-configuration`, 180_000);
+
+    // canary：确认这真是我们刚导入的 realm（pilot client 必须已存在），防连错实例。
+    // fetch 打 127.0.0.1 偶发瞬时 ECONNRESET，重试 3 次。
+    let canaryText = "";
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      try {
+        await sleep(1000);
+        const canary = await fetch(
+          `${KEYCLOAK_URL}/realms/${REALM}/protocol/openid-connect/auth?response_type=code&client_id=sasu-pilot-demo&scope=openid&redirect_uri=${encodeURIComponent("http://127.0.0.1:3001/callback")}&state=canary&nonce=canary&code_challenge=canary-canary-canary-canary-canary-canary-cana&code_challenge_method=S256`,
+        );
+        canaryText = await canary.text();
+        break;
+      } catch (error) {
+        console.log(`[canary] 第 ${attempt} 次 fetch 失败：${error instanceof Error ? `${error.message} / cause=${String((error as { cause?: unknown }).cause)}` : String(error)}`);
+        if (attempt === 3) throw error;
+      }
+    }
+    if (canaryText.includes("Client not found")) {
+      throw new Error("当前 Keycloak 实例的 realm 里没有 sasu-pilot-demo（连到了错误实例或导入丢失）");
+    }
+    console.log("[canary] realm 导入校验通过（sasu-pilot-demo client 在位）");
 
     await waitFor(`${SITE_URL}/api/v1/auth/sso/status`, 10_000);
     const statusResponse = await fetch(`${SITE_URL}/api/v1/auth/sso/status`);
@@ -665,6 +711,12 @@ async function main(): Promise<void> {
     }
 
     // ---------- 7) 本地登录三态 ----------
+    // 共享 sasu_dev 的 admin 密码可能被此前会话的 break-glass 首登改密改掉（实测已漂移）。
+    // 先重置为种子值（seed.ts：Admin@2026，bcrypt 12 轮），保证 fallback=false 时
+    // 走到「未开启」门槛而不是「账号或密码错误」——本用例验的是门槛，不是口令本身。
+    await mysqlExec(
+      `UPDATE sasu_dev.users SET password_hash='$2b$12$o/lVttvV7/PsUcWUeYTJw.QwirABLT2e6WJ7yOFMvVUEu5A5ly2iq' WHERE username='admin' AND role='ADMIN'`,
+    );
     {
       const student = await fetch(`${SITE_URL}/api/v1/auth/login`, {
         method: "POST",

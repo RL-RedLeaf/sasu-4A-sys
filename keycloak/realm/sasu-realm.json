@@ -937,6 +937,61 @@
       ]
     },
     {
+      "id": "3f2a9c81-6b4d-4e2f-9a7c-1d5e8b0f2a3c",
+      "clientId": "sasu-pilot-demo",
+      "name": "SASU pilot demo (OIDC pilot #2)",
+      "description": "第 2 个 OIDC 试点：授权码+PKCE+nonce+Back-Channel Logout 最小应用",
+      "surrogateAuthRequired": false,
+      "enabled": true,
+      "alwaysDisplayInConsole": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${SASU_PILOT_DEMO_CLIENT_SECRET}",
+      "redirectUris": [
+        "${PILOT_ORIGIN}/callback"
+      ],
+      "webOrigins": [
+        "${PILOT_ORIGIN}"
+      ],
+      "notBefore": 0,
+      "bearerOnly": false,
+      "consentRequired": false,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "publicClient": false,
+      "frontchannelLogout": false,
+      "protocol": "openid-connect",
+      "attributes": {
+        "realm_client": "false",
+        "access.token.lifespan": "300",
+        "backchannel.logout.url": "${PILOT_ORIGIN}/backchannel-logout",
+        "backchannel.logout.session.required": "true",
+        "backchannel.logout.revoke.offline.tokens": "false",
+        "post.logout.redirect.uris": "${PILOT_ORIGIN}/",
+        "pkce.code.challenge.method": "S256"
+      },
+      "authenticationFlowBindingOverrides": {},
+      "fullScopeAllowed": true,
+      "nodeReRegistrationTimeout": -1,
+      "defaultClientScopes": [
+        "web-origins",
+        "acr",
+        "profile",
+        "roles",
+        "sasu-claims",
+        "basic",
+        "email"
+      ],
+      "optionalClientScopes": [
+        "address",
+        "phone",
+        "offline_access",
+        "organization",
+        "microprofile-jwt"
+      ]
+    },
+    {
       "id": "7f587c42-d8a6-4463-9c1f-c444077efb01",
       "clientId": "security-admin-console",
       "name": "${client_security-admin-console}",

@@ -80,6 +80,9 @@ function renderRealm(source: string, env: NodeJS.ProcessEnv): string {
     "${SASU_BROKER_ADMIN_CLIENT_SECRET}": env.SASU_BROKER_ADMIN_CLIENT_SECRET,
     "${SASU_TASK_SYSTEM_ORIGIN}": env.SASU_TASK_SYSTEM_ORIGIN,
     "${SASU_TASK_SYSTEM_CLIENT_SECRET}": env.SASU_TASK_SYSTEM_CLIENT_SECRET,
+    // 本脚本不跑 pilot demo，但 realm 里已登记该 client，渲染时给占位值即可
+    "${PILOT_ORIGIN}": env.PILOT_ORIGIN,
+    "${SASU_PILOT_DEMO_CLIENT_SECRET}": env.SASU_PILOT_DEMO_CLIENT_SECRET,
   };
   for (const [placeholder, value] of Object.entries(replacements)) {
     if (!value) throw new Error(`missing realm placeholder value: ${placeholder}`);
@@ -421,6 +424,8 @@ async function main(): Promise<void> {
       SASU_BROKER_ADMIN_CLIENT_SECRET: "e2e-not-used-for-login",
       SASU_TASK_SYSTEM_ORIGIN: "http://localhost:5173",
       SASU_TASK_SYSTEM_CLIENT_SECRET: "e2e-task-system-secret-not-used",
+      PILOT_ORIGIN: "http://127.0.0.1:3001",
+      SASU_PILOT_DEMO_CLIENT_SECRET: "unused-in-this-script",
     };
     const kcBat = join(keycloakHome, "bin", "kc.bat");
 
