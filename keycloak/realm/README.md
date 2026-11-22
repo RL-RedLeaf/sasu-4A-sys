@@ -30,6 +30,8 @@ $env:SASU_TASK_SYSTEM_ORIGIN = "https://tasks.example.edu.cn"
 $env:SASU_TASK_SYSTEM_CLIENT_SECRET = "<sasu-task-system client secret>"
 $env:PILOT_ORIGIN = "https://pilot.example.edu.cn"
 $env:SASU_PILOT_DEMO_CLIENT_SECRET = "<sasu-pilot-demo client secret>"
+$env:JBG_PILOT_ORIGIN = "https://jbg.example.edu.cn"
+$env:SASU_JBG_PILOT_CLIENT_SECRET = "<sasu-jbg-admin client secret>"
 
 $rendered = Join-Path $env:TEMP "sasu-realm.rendered.json"
 $realm = Get-Content -Raw "keycloak/realm/sasu-realm.json"
@@ -41,6 +43,8 @@ $map = @{
   "`${SASU_TASK_SYSTEM_CLIENT_SECRET}" = $env:SASU_TASK_SYSTEM_CLIENT_SECRET
   "`${PILOT_ORIGIN}" = $env:PILOT_ORIGIN
   "`${SASU_PILOT_DEMO_CLIENT_SECRET}" = $env:SASU_PILOT_DEMO_CLIENT_SECRET
+  "`${JBG_PILOT_ORIGIN}" = $env:JBG_PILOT_ORIGIN
+  "`${SASU_JBG_PILOT_CLIENT_SECRET}" = $env:SASU_JBG_PILOT_CLIENT_SECRET
 }
 foreach ($key in $map.Keys) { $realm = $realm.Replace($key, $map[$key]) }
 Set-Content -LiteralPath $rendered -Value $realm -Encoding utf8
@@ -99,6 +103,20 @@ H2 迁移的需要，不是业务配置。
 | 默认 scope | 含 `sasu-claims`（页面展示 `sub` / `active_persona`） |
 | client roles | **无**：Keycloak 只认证；demo 不做授权 |
 | secret | 仅由 `${SASU_PILOT_DEMO_CLIENT_SECRET}` 注入，禁止写入 realm JSON 或 Git |
+
+## 试点应用 client：`sasu-jbg-admin`（第 3 个试点 spike）
+
+| 项 | 值 / 说明 |
+|---|---|
+| 用途 | 揭榜挂帅·后台最小重建 spike（独立仓库 `sasu-jbg-admin-pilot`），验证旧自研应用按标准 OIDC 改造的可行性 |
+| 客户端类型 | confidential（`publicClient=false`），`client-secret`，仅标准授权码流 |
+| PKCE | `S256` 必填 |
+| redirect URI | `${JBG_PILOT_ORIGIN}/callback` |
+| post logout URI | `${JBG_PILOT_ORIGIN}/` |
+| backchannel logout | `${JBG_PILOT_ORIGIN}/backchannel-logout`（05 §3.3 全口径） |
+| 默认 scope | 含 `sasu-claims` |
+| client roles | **无**：Keycloak 只认证；角色由应用侧写死测试映射（sub→TEACHER/ADMIN），未映射拒绝 |
+| secret | 仅由 `${SASU_JBG_PILOT_CLIENT_SECRET}` 注入，禁止写入 realm JSON 或 Git |
 
 `SASU_TASK_SYSTEM_ORIGIN` 只写到 origin（如 `https://tasks.example.edu.cn`），不要带
 末尾 `/`；URL 拼接依赖该约定。真实站点的 client secret 由部署环境单独下发。

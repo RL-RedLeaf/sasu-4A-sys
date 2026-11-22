@@ -992,6 +992,61 @@
       ]
     },
     {
+      "id": "9c4e5f2a-1b3d-4c7e-8f90-a2b3c4d5e6f7",
+      "clientId": "sasu-jbg-admin",
+      "name": "SASU jbg admin pilot (OIDC pilot #3 spike)",
+      "description": "第 3 个试点 spike：揭榜挂帅·后台最小重建（授权码+PKCE+BC logout+写死角色映射）",
+      "surrogateAuthRequired": false,
+      "enabled": true,
+      "alwaysDisplayInConsole": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${SASU_JBG_PILOT_CLIENT_SECRET}",
+      "redirectUris": [
+        "${JBG_PILOT_ORIGIN}/callback"
+      ],
+      "webOrigins": [
+        "${JBG_PILOT_ORIGIN}"
+      ],
+      "notBefore": 0,
+      "bearerOnly": false,
+      "consentRequired": false,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "publicClient": false,
+      "frontchannelLogout": false,
+      "protocol": "openid-connect",
+      "attributes": {
+        "realm_client": "false",
+        "access.token.lifespan": "300",
+        "backchannel.logout.url": "${JBG_PILOT_ORIGIN}/backchannel-logout",
+        "backchannel.logout.session.required": "true",
+        "backchannel.logout.revoke.offline.tokens": "false",
+        "post.logout.redirect.uris": "${JBG_PILOT_ORIGIN}/",
+        "pkce.code.challenge.method": "S256"
+      },
+      "authenticationFlowBindingOverrides": {},
+      "fullScopeAllowed": true,
+      "nodeReRegistrationTimeout": -1,
+      "defaultClientScopes": [
+        "web-origins",
+        "acr",
+        "profile",
+        "roles",
+        "sasu-claims",
+        "basic",
+        "email"
+      ],
+      "optionalClientScopes": [
+        "address",
+        "phone",
+        "offline_access",
+        "organization",
+        "microprofile-jwt"
+      ]
+    },
+    {
       "id": "7f587c42-d8a6-4463-9c1f-c444077efb01",
       "clientId": "security-admin-console",
       "name": "${client_security-admin-console}",

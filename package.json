@@ -12,6 +12,7 @@
     "e2e:ticket": "node --import tsx scripts/e2e-ticket.ts",
     "e2e:task-system": "node --import tsx scripts/e2e-task-system-site.ts",
     "e2e:pilot-demo": "node --import tsx scripts/e2e-pilot-demo.ts",
+    "e2e:jbg-admin": "node --import tsx scripts/e2e-jbg-admin-pilot.ts",
     "test": "node --import tsx --test \"tests/*.test.ts\""
   },
   "dependencies": {

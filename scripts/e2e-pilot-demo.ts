@@ -78,6 +78,8 @@ function renderRealm(source: string, env: NodeJS.ProcessEnv): string {
     "${SASU_TASK_SYSTEM_CLIENT_SECRET}": env.SASU_TASK_SYSTEM_CLIENT_SECRET,
     "${PILOT_ORIGIN}": env.PILOT_ORIGIN,
     "${SASU_PILOT_DEMO_CLIENT_SECRET}": env.SASU_PILOT_DEMO_CLIENT_SECRET,
+    "${JBG_PILOT_ORIGIN}": env.JBG_PILOT_ORIGIN,
+    "${SASU_JBG_PILOT_CLIENT_SECRET}": env.SASU_JBG_PILOT_CLIENT_SECRET,
   };
   for (const [placeholder, value] of Object.entries(replacements)) {
     if (!value) throw new Error(`missing realm placeholder value: ${placeholder}`);
@@ -389,6 +391,8 @@ async function main(): Promise<void> {
       SASU_TASK_SYSTEM_CLIENT_SECRET: "unused-in-this-script",
       PILOT_ORIGIN: DEMO_URL,
       SASU_PILOT_DEMO_CLIENT_SECRET: PILOT_DEMO_SECRET,
+      JBG_PILOT_ORIGIN: "http://127.0.0.1:3003",
+      SASU_JBG_PILOT_CLIENT_SECRET: "unused-in-this-script",
     };
     const kcBat = join(keycloakHome, "bin", "kc.bat");
 
