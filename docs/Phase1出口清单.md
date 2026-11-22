@@ -30,7 +30,7 @@
 | T_res（动作 A 踢人） | **HTTP 0.78 秒 / DB 0.593 秒**（≤5 秒达标） |
 | 测试账号（虚构） | 教师 138****0021（sso_access TEACHER）、管理员 138****0022（ADMIN）、无名单 138****0023 |
 | 证据 | 站点仓 `deploy/SSO-KEYCLOAK.md` §7.3 浏览器矩阵与 T_res；4A 仓 `npm run e2e:task-system` |
-| 备注 | 脚本矩阵历史成绩 20/20（T_res 0.61s）→ 19/20 → 19/20（隔离拓扑），FAIL 均为**动作 A T_res：Keycloak dev/H2 backchannel 投递间歇性丢失**（曾误记为"角色变化旧会话 401"，已更正；失败签名与判定见 [Keycloak联调记录 §2.6](Keycloak联调记录.md)）。站点侧 BC 处理本身零缺陷（token 到达即删，健康轮 T_res 0.232s）；**prod 模式复核为上线前必做项** |
+| 备注 | 脚本矩阵 FAIL 定案（2026-11-22 最小复现）：**Keycloak 26.0.7 dev/H2 在"同一用户多会话 + 动作 A"下 backchain logout 只投递 1 个、其余丢失**（单会话 10/10、多会话 0/4、动作 B 4/4；曾误记为"角色变化旧会话 401"已更正；证据与判定见 [Keycloak联调记录 §2.6](Keycloak联调记录.md)）。站点侧 BC 处理零缺陷（token 到达即删）；**prod 复核 + 多会话场景必测为上线前必做项** |
 
 ### 2.2 `sasu-pilot-demo`（第 2 个试点，本轮新增）
 
@@ -61,7 +61,7 @@
 
 | 应用 | 协议 | 登出层级 | 最大残留秒数（实测） | 判定（≤5s） | 证据 |
 |---|---|---|---|---|---|
-| sasu-task-system（站点） | OIDC + BC logout | L1 + L3 | 健康轮 **0.61 / 0.78 / 0.232**（HTTP 口径）；**dev/H2 存在间歇性 BC 丢投**（3 轮中 2 轮 kick 后 120s 内未达，见 Keycloak联调记录 §2.6）——prod 复核前不得把 ≤5s 写成已闭环 | **PASS(健康轮)/待 prod 复核** | 站点 `deploy/SSO-KEYCLOAK.md` §7.3；4A Keycloak联调记录 §2.6 |
+| sasu-task-system（站点） | OIDC + BC logout | L1 + L3 | 健康轮 **0.61 / 0.78 / 0.232**（HTTP 口径）；**dev/H2 多会话 + 动作 A 场景 BC 只投 1 个、其余丢失**（最小复现：单会话 10/10、多会话 0/4、动作 B 4/4，见 Keycloak联调记录 §2.6）——prod 复核前 L3 不闭环 | **有条件**（单会话 PASS；多会话待 prod 复核） | 站点 `deploy/SSO-KEYCLOAK.md` §7.3；4A Keycloak联调记录 §2.6 |
 | sasu-pilot-demo | OIDC + BC logout | L1 + L3 | **0.65 / 0.82 / 0.96 / 0.70**（四轮独立运行；BC logout 实际投递、jti 落账、会话 1→0） | PASS | 4A 仓 `npm run e2e:pilot-demo` 矩阵（8/8） |
 | 学生本地登录（站点） | 本地会话 | L1 | 不适用（无 IdP token，SSO 踢人不涉及） | — | 站点 e2e 用例 7 |
 | 管理员本地 break-glass（站点） | 本地会话 | L1 | 不适用（应急通道，1800 秒固定 TTL） | — | 站点 `deploy/SSO-KEYCLOAK.md` §140 |
