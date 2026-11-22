@@ -20,6 +20,7 @@
 | [钉钉联调记录](docs/钉钉联调记录.md) | 钉钉 connector 的 mock 覆盖、未实现边界（Stream/Keycloak 运行态联调）与待决策 |
 | [参考系统盘点（内部）](docs/参考系统盘点（内部）.md) | 旧平台参考包脱敏盘点：应用清单、sasid 会话模型与 person/persona 对照、试点候选分层（内部材料，非学校评审件） |
 | [Phase1出口清单](docs/Phase1出口清单.md) | 试点清单（站点 + pilot demo + 第 3 个候选）、逐应用 T_res、staging 静态核对口径、审计可检索、未覆盖项与 Phase 2 候选 |
+| [STAGING验收清单](docs/STAGING验收清单.md) | Phase 1 出口第 1 项（HTTPS/代理日志脱敏/非 root DB）的**待执行清单**：前置条件、Keycloak 生产模式与 realm 渲染命令、nginx `sasu_safe` 配置、日志 grep 与 Cookie 检查表、浏览器矩阵与证据格式（2026-11-22 前置条件未落实，未实测） |
 | [第3试点-jbg-admin适配方案](docs/第3试点-jbg-admin适配方案.md) | 揭榜挂帅·后台接 Keycloak OIDC 的 1 页方案（现状/冲突/迁移/验收/工作量），供用户/学校三选一，未实现 |
 | [第3试点-jbg-admin-spike结果](docs/第3试点-jbg-admin-spike结果.md) | 最小重建 spike 的实测结论：8/8 矩阵、3 轮 T_res、与 sasid 的冲突点、建议批准正式改造 |
 
