@@ -205,6 +205,7 @@ function renderRealm(source: string, env: NodeJS.ProcessEnv): string {
     // jbg spike client（本场景不登录，prod import 校验要求占位符全部落成合法 URL）
     "${JBG_PILOT_ORIGIN}": env.JBG_PILOT_ORIGIN,
     "${SASU_JBG_PILOT_CLIENT_SECRET}": env.SASU_JBG_PILOT_CLIENT_SECRET,
+    "${SASU_SITE_ADMIN_CLIENT_SECRET}": env.SASU_SITE_ADMIN_CLIENT_SECRET,
   };
   for (const [placeholder, value] of Object.entries(replacements)) {
     if (!value) throw new Error(`missing realm placeholder value: ${placeholder}`);
@@ -313,6 +314,7 @@ async function main(): Promise<void> {
     SASU_PILOT_DEMO_CLIENT_SECRET: "unused-in-this-script",
     JBG_PILOT_ORIGIN: "http://127.0.0.1:3003",
     SASU_JBG_PILOT_CLIENT_SECRET: "unused-in-this-script",
+      SASU_SITE_ADMIN_CLIENT_SECRET: "unused-in-this-script",
     // prod-mysql：全部经 env 传入（KC_DB_URL 含 &，走 CLI 会被 cmd 拆坏）；hostname 不设、
     // 只 strict=false——KC 26 hostname v2 不接受 host:port，issuer 从请求 Host 推导（与 dev
     // 同构，保证与站点/脚本两侧逐字一致）。

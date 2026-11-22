@@ -275,4 +275,24 @@ Keycloak 对该 client 只认证（`sub` / `active_persona` / `sid`），授权�
   - 复核边界（如实标注）：prod 指 **Keycloak production mode（--optimized，非 start-dev）+
     独立 MySQL 库**；仍为本机 HTTP（无 TLS、hostname-strict=false）、单机、MySQL 而非
     Postgres，不等于完整生产环境验收（HTTPS/代理/非 root DB 项见 Phase1 出口清单 §4）。
+- **2026-11-22 站点踢人编排器实现与实测（缓解落地）**：站点（sasu-task-system）新增
+  `POST /api/v1/admin/users/:id/revoke-sessions`——逐 sid 调动作 B + 事务内本地撤销
+  全部 `sso_sessions` + `tokenVersion+1` + 审计（sid 脱敏前 8 位，partial 不谎报）；
+  Keycloak 侧新增专用 Admin client `sasu-task-system-admin`（service account，
+  `view-users`+`manage-users`，与 OIDC 登录 client 分离；realm README 见
+  "会话终止专用 client"节）。
+  - **真实矩阵 `scripts/e2e-site-session-kick.ts`（KC 8092 dev/H2 + 站点 3002 + broker
+    18080）：13/13 PASS**——教师 4 个 SSO 会话 + 管理员 SSO 登录；kick 响应
+    `revoked=4 / failed=0 / partial=false`、`tResSeconds=0.82`（≤5s）；教师 4 个会话
+    下一次请求全 401；`sso_sessions` 全撤销、`token_version=1`、**BC 回执 4/4**；
+    非 ADMIN 403；伪 sid（KC 404）→ not-found 计成功；对照 broker-admin 直调动作 B
+    204 + 0.51s。证据 `/d/sasu-tmp/site-kick-run7.log`。**多会话 L3 踢人路径就此
+    闭环（以动作 B 为准），动作 A 限制保留为已知产品行为、不写"已修复"。**
+  - realm client 两个实测坑（已修，注意别回退）：
+    1. `sasu-task-system-admin` 若配 `fullScopeAllowed=false` + 精简 `defaultClientScopes`，
+       导入后 service account token **完全无角色**（`resource_access` 空、scope 空），
+       DELETE 一律 403——已改回 `fullScopeAllowed=true` + realm 默认 scopes（与
+       `sasu-broker-admin` 同构）；
+    2. 站点侧 Admin client 凭据缓存跨 Keycloak 实例重启会 401（每轮全新 H2 → realm
+       密钥变化）：`KeycloakAdminClient` 已实现 401 清缓存重取并重试一次的自愈逻辑。
 

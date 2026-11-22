@@ -482,6 +482,28 @@
       },
       "notBefore": 0,
       "groups": []
+    },
+    {
+      "id": "c9f3a7b5-3d8e-4f2a-8a4c-6e2b9d5f3a1d",
+      "username": "service-account-sasu-task-system-admin",
+      "emailVerified": false,
+      "createdTimestamp": 1795310400000,
+      "enabled": true,
+      "totp": false,
+      "serviceAccountClientId": "sasu-task-system-admin",
+      "disableableCredentialTypes": [],
+      "requiredActions": [],
+      "realmRoles": [
+        "default-roles-sasu"
+      ],
+      "clientRoles": {
+        "realm-management": [
+          "manage-users",
+          "view-users"
+        ]
+      },
+      "notBefore": 0,
+      "groups": []
     }
   ],
   "scopeMappings": [
@@ -1045,6 +1067,35 @@
         "organization",
         "microprofile-jwt"
       ]
+    },
+    {
+      "id": "b8e2f6a4-2c9d-4e7a-9f3b-5d1c8e6a4b2c",
+      "clientId": "sasu-task-system-admin",
+      "name": "SASU task-system session kick admin",
+      "description": "站点管理员逐会话踢人专用 Admin client（动作 B：DELETE /admin/realms/sasu/sessions/{sid}）；与 OIDC 登录 client 分离，最小权限 view-users + manage-users；Keycloak 动作 A 多会话 BC 只投 1/4（见 Keycloak联调记录 §2.6），站点踢人不走动作 A",
+      "surrogateAuthRequired": false,
+      "enabled": true,
+      "alwaysDisplayInConsole": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${SASU_SITE_ADMIN_CLIENT_SECRET}",
+      "redirectUris": [],
+      "webOrigins": [],
+      "notBefore": 0,
+      "bearerOnly": false,
+      "consentRequired": false,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "publicClient": false,
+      "frontchannelLogout": false,
+      "protocol": "openid-connect",
+      "attributes": {
+        "realm_client": "false"
+      },
+      "authenticationFlowBindingOverrides": {},
+      "fullScopeAllowed": true,
+      "nodeReRegistrationTimeout": -1
     },
     {
       "id": "7f587c42-d8a6-4463-9c1f-c444077efb01",

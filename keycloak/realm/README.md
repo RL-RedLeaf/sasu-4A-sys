@@ -5,7 +5,9 @@
 
 `sasu-realm.json` 是从真实联调实例导出的 realm 配置，已做以下清洗：
 
-- 没有真实用户；只保留 `service-account-sasu-broker-admin`，其 `realm-management` 角色为 `manage-users`、`view-users`；
+- 没有真实用户；只保留 `service-account-sasu-broker-admin`（`realm-management` 角色为
+  `manage-users`、`view-users`）与 `service-account-sasu-task-system-admin`（同权限，
+  供站点"逐会话踢人"Admin client 使用）；
 - broker URL、内部 token、Admin client secret 全部改为 `${SASU_*}` 占位符；
 - `sasu-portal` 只保留生产示例回调和本地开发回调 `http://127.0.0.1:5173/*`；
 - `sasu-task-system` 为教师/管理员 OIDC 试点：confidential client、授权码 + PKCE、
@@ -32,6 +34,7 @@ $env:PILOT_ORIGIN = "https://pilot.example.edu.cn"
 $env:SASU_PILOT_DEMO_CLIENT_SECRET = "<sasu-pilot-demo client secret>"
 $env:JBG_PILOT_ORIGIN = "https://jbg.example.edu.cn"
 $env:SASU_JBG_PILOT_CLIENT_SECRET = "<sasu-jbg-admin client secret>"
+$env:SASU_SITE_ADMIN_CLIENT_SECRET = "<sasu-task-system-admin service account secret>"
 
 $rendered = Join-Path $env:TEMP "sasu-realm.rendered.json"
 $realm = Get-Content -Raw "keycloak/realm/sasu-realm.json"
@@ -45,6 +48,7 @@ $map = @{
   "`${SASU_PILOT_DEMO_CLIENT_SECRET}" = $env:SASU_PILOT_DEMO_CLIENT_SECRET
   "`${JBG_PILOT_ORIGIN}" = $env:JBG_PILOT_ORIGIN
   "`${SASU_JBG_PILOT_CLIENT_SECRET}" = $env:SASU_JBG_PILOT_CLIENT_SECRET
+  "`${SASU_SITE_ADMIN_CLIENT_SECRET}" = $env:SASU_SITE_ADMIN_CLIENT_SECRET
 }
 foreach ($key in $map.Keys) { $realm = $realm.Replace($key, $map[$key]) }
 Set-Content -LiteralPath $rendered -Value $realm -Encoding utf8
@@ -120,6 +124,18 @@ H2 迁移的需要，不是业务配置。
 
 `SASU_TASK_SYSTEM_ORIGIN` 只写到 origin（如 `https://tasks.example.edu.cn`），不要带
 末尾 `/`；URL 拼接依赖该约定。真实站点的 client secret 由部署环境单独下发。
+
+## 会话终止专用 client：`sasu-task-system-admin`（2026-11-22 新增）
+
+| 项 | 值 / 说明 |
+|---|---|
+| 用途 | 站点"管理员踢出该用户全部会话"：站点后端以 `client_credentials` 调 Admin API，**逐 `sid` 调动作 B**（`DELETE /admin/realms/sasu/sessions/{sid}`） |
+| 为什么不走动作 A | Keycloak 26.0.7 的 `POST users/{id}/logout`（动作 A）在同一用户多会话时 backchannel logout 只投 1 个、其余丢失且无重试，dev/H2 与 prod/MySQL 均复现（见 Keycloak联调记录 §2.6）；动作 B 定向撤销可靠 |
+| 客户端类型 | confidential，`serviceAccountsEnabled=true`，`standardFlowEnabled=false`（纯 service account，无浏览器流） |
+| 权限（最小化） | service account 绑 `realm-management` 的 `view-users` + `manage-users`（仅此两项，够 DELETE sessions） |
+| 与 OIDC client 关系 | **不复用** `sasu-task-system`：登录 client 无 Admin 权限；admin client 不参与登录/签发 |
+| redirect / web origins / BC | 均为空——纯服务间 client，无浏览器交互、无 backchannel logout |
+| secret | 仅由 `${SASU_SITE_ADMIN_CLIENT_SECRET}` 注入，禁止写入 realm JSON 或 Git |
 
 ### 准入唯一依据：站点本地 `sso_access` 名单（2026-11-21 起）
 
