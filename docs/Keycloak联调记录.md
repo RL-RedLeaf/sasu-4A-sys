@@ -251,3 +251,28 @@ Keycloak 对该 client 只认证（`sub` / `active_persona` / `sid`），授权�
 - 浏览器端另实测：L1 登出后 Keycloak 免密直通消失（end_session 确已终结会话）、
   粘性禁用、名单角色变更旧会话 401、`sasu_token` httpOnly+SameSite=Lax+1800 秒 TTL。
 - 完整矩阵与证据（截图/请求日志/T_res 口径）见站点仓库 `docs/Phase1-统一认证试点验收报告.md`。
+- **2026-11-22 prod 模式复核（`E2E_KC_MODE=prod-mysql`，`scripts/e2e-bc-minimal.ts` 新增分支）**：
+  Keycloak 26.0.7 **`start --optimized`（production mode）+ MySQL 8.0.45 独立库 `kc_bc`**（专用账号
+  `kc_bc@localhost` 仅本机；本机无 Postgres，未新装组件；5432 无监听），站点 API 3002（sasu_bc）
+  + broker 18080，全程共用同一 KC 实例。矩阵：1 教师 × 4 会话 × 4 轮动作 A + 逐 sid 动作 B 全测段。
+  - 动作 A：**4 轮全部只投递 1/4 个 BC**（jti=1；被投递会话随机；其余 3 个会话 130 秒窗口内
+    BC 永不到达，R1 撤销 1/4、R2/R3 撤销 1/4、R4 撤销 0/4——投出的那份 jti 所属 sid 与站点活
+    会话不匹配）。kick 延迟 300ms/6s 交替无差异，与 dev/H2 签名完全一致。
+  - 动作 B：**逐 sid 4/4 全 PASS**，T_res 0.06–0.09 秒，jti 落账、站点会话秒删。
+  - 杂音记录：R3B（异常轮探针）`DELETE /sessions/{sid}` 返回 404——动作 A 之后 KC 侧用户
+    会话已终止、但 client 端 BC 未投递，sid 在 KC 已不存在而站点侧仍活，属动作 A 语义怪异的
+    又一证据，不影响 B 段独立结论。
+  - **判定（升级定案）**：**动作 A 多会话 BC 限制与 Keycloak 运行模式 / 存储无关**——dev/H2
+    与 prod/MySQL 同症状。原"dev/H2 问题、待 prod 复核"假设不成立，**不是环境问题，是
+    Keycloak 26.0.7 的产品行为/缺陷**（`users/{id}/logout` 在一个用户有多个用户会话时，
+    backchannel logout 只对其中一个 client session 投递，其余丢失且无重试）。
+  - **Phase 1 可执行踢人路径**：单会话场景动作 A 可用（10/10）；**多会话场景验收改用
+    动作 B 逐 sid（`DELETE /sessions/{sid}`）或站点侧编排器**（站点已有本地 sid 清单，改为
+    逐会话调动作 B 即可闭环，缓解改造不在本轮实现）。**不写"已修复"**。
+  - 复现命令：`E2E_KC_MODE=prod-mysql E2E_ROUNDS=4 E2E_SESSIONS_PER_ROUND=4 E2E_B_ROUND=1
+    KEYCLOAK_HOME=<私有发行包> E2E_SITE_URL=http://127.0.0.1:3002 node --import tsx
+    scripts/e2e-bc-minimal.ts`；证据 `/d/sasu-tmp/bc-prod-run4.log`。
+  - 复核边界（如实标注）：prod 指 **Keycloak production mode（--optimized，非 start-dev）+
+    独立 MySQL 库**；仍为本机 HTTP（无 TLS、hostname-strict=false）、单机、MySQL 而非
+    Postgres，不等于完整生产环境验收（HTTPS/代理/非 root DB 项见 Phase1 出口清单 §4）。
+

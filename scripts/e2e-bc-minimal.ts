@@ -12,6 +12,11 @@
  *
  * Run: KEYCLOAK_HOME=<私有发行包> E2E_SITE_URL=http://127.0.0.1:3002 \
  *      node --import tsx scripts/e2e-bc-minimal.ts   （默认 10 轮，E2E_ROUNDS 覆盖）
+ *
+ * prod 复核（2026-11-22 新增，E2E_KC_MODE=prod-mysql）：start --optimized + MySQL kc_bc 独立库
+ * （KC_HOSTNAME=127.0.0.1:<port> 保证 issuer 与站点/脚本两侧逐字一致），全程共用同一 KC 实例、
+ * 不逐轮重启；E2E_B_ROUND=1 在动作 A 轮次后追加"逐 sid 动作 B"全测段。
+ * Run: E2E_KC_MODE=prod-mysql E2E_ROUNDS=4 E2E_SESSIONS_PER_ROUND=4 E2E_B_ROUND=1 ...
  */
 import { execSync, spawn, type ChildProcess } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -29,6 +34,16 @@ import { hashPassword } from "../src/domain/password.ts";
 const ROUNDS = Number.parseInt(process.env.E2E_ROUNDS ?? "10", 10);
 /** 每轮登录次数：>1 时同一 Keycloak 实例上建立多个用户会话再 kick（受控复现多会话丢投）。 */
 const SESSIONS_PER_ROUND = Number.parseInt(process.env.E2E_SESSIONS_PER_ROUND ?? "1", 10);
+/** KC 运行模式：dev-h2（默认，历史口径）| prod-mysql（start --optimized + MySQL kc_bc 库，prod 复核）。 */
+const KC_MODE = process.env.E2E_KC_MODE?.trim() || "dev-h2";
+/** prod-mysql 用独立库 kc_bc（2026-11-22 建，专用账号仅本机）；URL 走 env 传给 kc，避开 cmd 对 & 的拆分。 */
+const KC_DB_URL =
+  process.env.E2E_KC_DB_URL?.trim() ||
+  "jdbc:mysql://127.0.0.1:3306/kc_bc?allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=UTC";
+const KC_DB_USER = process.env.E2E_KC_DB_USER?.trim() || "kc_bc";
+const KC_DB_PASS = process.env.E2E_KC_DB_PASS?.trim() || "kc-bc-local-only-01";
+/** =1 时在动作 A 轮次后追加“逐 sid 动作 B 全测段”（每 sid 独立登录、独立观测）。 */
+const B_ROUND = Number.parseInt(process.env.E2E_B_ROUND ?? "0", 10);
 const KEYCLOAK_PORT = Number.parseInt(process.env.E2E_KEYCLOAK_PORT ?? "8092", 10);
 const KEYCLOAK_URL = `http://127.0.0.1:${KEYCLOAK_PORT}`;
 const SITE_URL = process.env.E2E_SITE_URL?.trim() || "http://127.0.0.1:3002";
@@ -46,6 +61,7 @@ const B_PROBE_MAX = 3;
 
 interface Row {
   round: number;
+  label: string;
   delayMs: number;
   sid: string;
   kickHttp: number;
@@ -186,6 +202,9 @@ function renderRealm(source: string, env: NodeJS.ProcessEnv): string {
     "${SASU_TASK_SYSTEM_CLIENT_SECRET}": env.SASU_TASK_SYSTEM_CLIENT_SECRET,
     "${PILOT_ORIGIN}": env.PILOT_ORIGIN,
     "${SASU_PILOT_DEMO_CLIENT_SECRET}": env.SASU_PILOT_DEMO_CLIENT_SECRET,
+    // jbg spike client（本场景不登录，prod import 校验要求占位符全部落成合法 URL）
+    "${JBG_PILOT_ORIGIN}": env.JBG_PILOT_ORIGIN,
+    "${SASU_JBG_PILOT_CLIENT_SECRET}": env.SASU_JBG_PILOT_CLIENT_SECRET,
   };
   for (const [placeholder, value] of Object.entries(replacements)) {
     if (!value) throw new Error(`missing realm placeholder value: ${placeholder}`);
@@ -292,6 +311,22 @@ async function main(): Promise<void> {
     SASU_TASK_SYSTEM_CLIENT_SECRET: TASK_SYSTEM_SECRET,
     PILOT_ORIGIN: "http://127.0.0.1:3001",
     SASU_PILOT_DEMO_CLIENT_SECRET: "unused-in-this-script",
+    JBG_PILOT_ORIGIN: "http://127.0.0.1:3003",
+    SASU_JBG_PILOT_CLIENT_SECRET: "unused-in-this-script",
+    // prod-mysql：全部经 env 传入（KC_DB_URL 含 &，走 CLI 会被 cmd 拆坏）；hostname 不设、
+    // 只 strict=false——KC 26 hostname v2 不接受 host:port，issuer 从请求 Host 推导（与 dev
+    // 同构，保证与站点/脚本两侧逐字一致）。
+    ...(KC_MODE === "prod-mysql"
+      ? {
+          KC_DB_URL,
+          KC_DB_USERNAME: KC_DB_USER,
+          KC_DB_PASSWORD: KC_DB_PASS,
+          KC_HOSTNAME_STRICT: "false",
+          KC_HTTP_ENABLED: "true",
+          KC_BOOTSTRAP_ADMIN_USERNAME: "bcadmin",
+          KC_BOOTSTRAP_ADMIN_PASSWORD: "bc-admin-local-only-01",
+        }
+      : {}),
   };
   const kcBat = join(keycloakHome, "bin", "kc.bat");
 
@@ -301,8 +336,10 @@ async function main(): Promise<void> {
     cpSync(resolve("keycloak-spi/build/libs/sasu-keycloak-spi-0.1.0.jar"), join(keycloakHome, "providers", "sasu-keycloak-spi-0.1.0.jar"));
     rmSync(join(keycloakHome, "data"), { recursive: true, force: true });
 
+    // prod-mysql 需先以 --db mysql 生成 optimized 构建缓存，start --optimized 才能直接起。
+    const buildArgs = KC_MODE === "prod-mysql" ? ["build", "--db", "mysql"] : ["build"];
     const build = await new Promise<{ code: number; output: string }>((resolveP) => {
-      const child = spawn("cmd.exe", ["/d", "/c", kcBat, "build"], {
+      const child = spawn("cmd.exe", ["/d", "/c", kcBat, ...buildArgs], {
         cwd: keycloakHome,
         env: kcEnv,
         windowsHide: true,
@@ -355,27 +392,47 @@ async function main(): Promise<void> {
     const renderedRealmPath = join(root, "sasu-realm.rendered.json");
     writeFileSync(renderedRealmPath, renderRealm(resolve("keycloak/realm/sasu-realm.json"), kcEnv), "utf8");
 
-    for (let round = 1; round <= ROUNDS; round += 1) {
-      const delayMs = round % 2 === 0 ? 300 : 6000;
-      // ---- 全新 H2：停旧实例 → 清 data → 放入 realm → 重启 ----
-      {
-        const pid = javaPidOnPort(KEYCLOAK_PORT);
-        if (pid) {
-          execSync(`taskkill /F /PID ${pid}`, { stdio: "ignore" });
-        }
-        if (kcChild) {
-          kcChild.kill();
-          kcChild = null;
-        }
-        await waitForPortFree(KEYCLOAK_PORT, 20_000);
+    const startKc = async (logFile: string): Promise<void> => {
+      const pid = javaPidOnPort(KEYCLOAK_PORT);
+      if (pid) {
+        execSync(`taskkill /F /PID ${pid}`, { stdio: "ignore" });
+      }
+      if (kcChild) {
+        kcChild.kill();
+        kcChild = null;
+      }
+      await waitForPortFree(KEYCLOAK_PORT, 20_000);
+      if (KC_MODE === "prod-mysql") {
+        // prod：不删 data（存储在 kc_bc 库），realm 只导入一次，--optimized 直接起。
+        mkdirSync(join(keycloakHome, "data", "import"), { recursive: true });
+        cpSync(renderedRealmPath, join(keycloakHome, "data", "import", "sasu-realm.json"));
+        kcChild = spawn("cmd.exe", [
+          "/d", "/c", kcBat, "start", "--optimized", `--http-port=${KEYCLOAK_PORT}`,
+          "--import-realm", "--log=file", `--log-file=${logFile}`,
+        ], { cwd: keycloakHome, env: { ...kcEnv, KC_LOG_LEVEL: "org.keycloak.protocol:DEBUG" }, windowsHide: true, stdio: ["ignore", "ignore", "ignore"] });
+      } else {
+        // dev：每轮全新 H2。
         rmSync(join(keycloakHome, "data"), { recursive: true, force: true });
         mkdirSync(join(keycloakHome, "data", "import"), { recursive: true });
         cpSync(renderedRealmPath, join(keycloakHome, "data", "import", "sasu-realm.json"));
         kcChild = spawn("cmd.exe", [
           "/d", "/c", kcBat, "start-dev", `--http-port=${KEYCLOAK_PORT}`, "--hostname-strict=false",
-          "--import-realm", "--log=file", `--log-file=${join(root, `bc-round-${round}.log`)}`,
+          "--import-realm", "--log=file", `--log-file=${logFile}`,
         ], { cwd: keycloakHome, env: { ...kcEnv, KC_LOG_LEVEL: "org.keycloak.protocol:DEBUG" }, windowsHide: true, stdio: ["ignore", "ignore", "ignore"] });
-        await waitFor(`${KEYCLOAK_URL}/realms/${REALM}/.well-known/openid-configuration`, 180_000);
+      }
+      await waitFor(`${KEYCLOAK_URL}/realms/${REALM}/.well-known/openid-configuration`, 180_000);
+    };
+
+    // prod-mysql：整个矩阵共用同一个 KC 实例（生产形态：服务持续运行、不逐轮重启）。
+    if (KC_MODE === "prod-mysql") {
+      await startKc(join(root, "kc-prod.log"));
+    }
+
+    for (let round = 1; round <= ROUNDS; round += 1) {
+      const delayMs = round % 2 === 0 ? 300 : 6000;
+      // ---- dev-h2：每轮全新 H2：停旧实例 → 清 data → 放入 realm → 重启；prod 跳过 ----
+      if (KC_MODE !== "prod-mysql") {
+        await startKc(join(root, `bc-round-${round}.log`));
       }
 
       // ---- 登录 SESSIONS_PER_ROUND 次（默认 1；>1 为多会话受控变体）----
@@ -427,7 +484,7 @@ async function main(): Promise<void> {
       const tRes = Math.max(...tResList);
       const allPass = tResList.every((t) => t >= 0 && t <= 5);
       const verdict = allPass ? "PASS" : jtiNew === 0 ? "ANOMALY(BC-missing)" : tResList.some((t) => t < 0) ? "ANOMALY(partial-BC)" : "FAIL";
-      rows.push({ round, delayMs, sid, kickHttp, tRes: Math.round(tRes * 100) / 100, bcArrivedAt, jtiNew, revokedAt, verdict });
+      rows.push({ round, label: `A${round}`, delayMs, sid, kickHttp, tRes: Math.round(tRes * 100) / 100, bcArrivedAt, jtiNew, revokedAt, verdict });
       console.log(
         `R${round} delay=${delayMs} kick=${kickHttp} sessions=${sids.length} tRes=[${tResList.map((t) => (t < 0 ? ">130s" : `${t.toFixed(2)}s`)).join(",")}] bc=${bcArrivedAt ?? "none"} jti=${jtiNew} revoked=${revokedAll} => ${verdict}`,
       );
@@ -459,6 +516,49 @@ async function main(): Promise<void> {
         );
       }
     }
+
+    // ---- 逐 sid 动作 B 全测段（E2E_B_ROUND=1）：每个 sid 独立登录、独立观测，不做 A 对照 ----
+    if (B_ROUND === 1) {
+      const jars: CookieJar[] = [];
+      const sids: string[] = [];
+      for (let si = 0; si < SESSIONS_PER_ROUND; si += 1) {
+        const jar = new CookieJar();
+        await siteSsoLogin(TEACHER_PHONE, PASSWORD, jar);
+        if ((await siteMe(jar)) !== 200) throw new Error(`B session ${si}: me != 200`);
+        const sid = (
+          await mysqlQuery(`SELECT sid FROM sasu_bc.sso_sessions WHERE revoked_at IS NULL ORDER BY id DESC LIMIT 1`)
+        ).split("\t")[0]!;
+        jars.push(jar);
+        sids.push(sid);
+      }
+      for (let si = 0; si < sids.length; si += 1) {
+        await sleep(300);
+        const t0 = Date.now();
+        const kick = await actionB(sids[si]!);
+        let tRes = -1;
+        for (let i = 0; i < BC_WINDOW_MS / 250; i += 1) {
+          const st = await siteMe(jars[si]!);
+          if (st === 401 || st === 403) {
+            tRes = (Date.now() - t0) / 1000;
+            break;
+          }
+          await sleep(250);
+        }
+        const jtiNew = Number.parseInt(
+          await mysqlQuery(`SELECT COUNT(*) FROM sasu_bc.sso_logout_jtis WHERE created_at > FROM_UNIXTIME(${Math.floor(t0 / 1000)})`),
+          10,
+        );
+        const bcArrivedAt =
+          jtiNew > 0
+            ? (await mysqlQuery(`SELECT DATE_FORMAT(MIN(created_at),'%H:%i:%s.%f') FROM sasu_bc.sso_logout_jtis WHERE created_at > FROM_UNIXTIME(${Math.floor(t0 / 1000)})`))
+            : null;
+        const verdict = tRes >= 0 && tRes <= 5 ? "PASS" : jtiNew === 0 ? "ANOMALY(BC-missing)" : "FAIL";
+        rows.push({ round: 0, label: `B${si + 1}`, delayMs: 300, sid: sids[si]!, kickHttp: kick, tRes: Math.round(tRes * 100) / 100, bcArrivedAt, jtiNew, revokedAt: null, verdict });
+        console.log(
+          `B#${si + 1} kick=${kick} sid=${sids[si]!.slice(0, 8)} tRes=${tRes < 0 ? ">130s" : `${tRes.toFixed(2)}s`} bc=${bcArrivedAt ?? "none"} jti=${jtiNew} => ${verdict}`,
+        );
+      }
+    }
   } catch (error) {
     console.error(error instanceof Error ? error.stack : error);
     process.exitCode = 1;
@@ -476,7 +576,7 @@ async function main(): Promise<void> {
   console.log("\n| 轮 | kick延迟 | kick | T_res(s) | BC到达 | 新jti | 撤销时刻 | 判定 |");
   console.log("|---|---|---|---|---|---|---|---|");
   for (const r of rows) {
-    console.log(`| ${r.round} | ${r.delayMs}ms | ${r.kickHttp} | ${r.tRes < 0 ? ">130" : r.tRes} | ${r.bcArrivedAt ?? "无"} | ${r.jtiNew} | ${r.revokedAt ?? "null"} | ${r.verdict} |`);
+    console.log(`| ${r.label} | ${r.delayMs}ms | ${r.kickHttp} | ${r.tRes < 0 ? ">130" : r.tRes} | ${r.bcArrivedAt ?? "无"} | ${r.jtiNew} | ${r.revokedAt ?? "null"} | ${r.verdict} |`);
   }
   const pass = rows.filter((r) => r.verdict === "PASS").length;
   console.log(`\nBC-minimal: ${pass}/${rows.length} PASS`);
