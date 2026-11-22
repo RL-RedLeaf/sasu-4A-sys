@@ -1094,15 +1094,8 @@
         "realm_client": "false"
       },
       "authenticationFlowBindingOverrides": {},
-      "fullScopeAllowed": false,
-      "nodeReRegistrationTimeout": -1,
-      "defaultClientScopes": [
-        "web-origins",
-        "acr",
-        "roles",
-        "basic"
-      ],
-      "optionalClientScopes": []
+      "fullScopeAllowed": true,
+      "nodeReRegistrationTimeout": -1
     },
     {
       "id": "7f587c42-d8a6-4463-9c1f-c444077efb01",
