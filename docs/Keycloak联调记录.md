@@ -220,23 +220,31 @@ Keycloak 对该 client 只认证（`sub` / `active_persona` / `sid`），授权�
   120 秒观测窗；期间角色变更/停用等站点内撤销路径全部正常）。判断为 dev 模式 Keycloak
   （H2）同一用户多会话并发投递的偶发延迟，待 prod 模式复核（见站点仓库
   `docs/Phase1-统一认证试点验收报告.md` §5/§9）。
-- **2026-11-21 晚补充（隔离复现，修正上文判断）**：在完全隔离的独立拓扑上（Keycloak
-  **8092** 独立实例/H2 + 站点 API 3002 + broker 18080，不与共享 8082 争用）连跑 3 轮，
-  结果 **18/20 → 19/20 → 20/20**：异常**不是**"共享 8082 多会话"所致（初判有误），而是
-  **Keycloak 26.0.7 dev/H2 的 backchannel 投递间歇性丢失**，三轮中两轮复现：
-  - 失败签名一致：kick 后 +0.19~0.72s 仅到达 **1 个** BC token，其 sid 不命中活会话
-    （命中已撤销行，站点接受并落 jti、0 行更新）；**活会话 sid 的 BC 120 秒内从未到达**；
-    活会话约 +124~126s 才被撤销，且该撤销**不带任何新 jti**（非 BC 所致，与后续用例的
-    登录/登出活动重合）；站点侧全程 0 次拒绝（API 日志无 `backchannel logout rejected`）。
-  - 判定：脚本选会话无误（轮询的就是最新登录会话，sid 与 DB 行一致）、站点处理无误
-    （token 到达即秒删，r3 全链路 T_res=0.232s）——问题在 **Keycloak 投递环节**（dev/H2
-    模式，疑似新建会话 1~2 秒内被 kick 时其 client session 的 BC 派发间歇丢失）。
-  - 第 3 轮（20/20）同拓扑同脚本全链路 T_res=**0.232s**（HTTP）/0.75s（DB），证明链路
-    本身健康，异常为间歇性；**prod 模式复核更必要了**（应作为 prod 验收重点项）。
-  - 脚本改进（本轮随附）：Keycloak 端口参数化（默认 8092，`E2E_KEYCLOAK_PORT` 覆盖）、
-    站点 API 地址参数化（`E2E_SITE_URL`，多会话并行各自隔离）、端口占用守卫 + realm
-    canary、`--log=file` 服务端日志直写、admin 密码重置为种子值（共享 sasu_dev 的
-    admin 口令会被 break-glass 首登改密漂移，导致"管理员本地登录"用例误报）。
+- **2026-11-21 晚补充 → 2026-11-22 定案（最小复现）**：在完全隔离的独立拓扑上（Keycloak
+  **8092** 独立实例/H2 + 站点 API 3002 + 独立库 sasu_bc + broker 18080，不与共享 8082 争用）
+  用新增的 `scripts/e2e-bc-minimal.ts` 做了三层实验，**结论定案**：
+  1. **单会话基线（10/10 PASS）**：每轮全新 H2、一个教师仅 1 次登录、sso_sessions 恰 1 行，
+     动作 A 后 BC 全部 +0.45~0.58s 到达（jti 落账、撤销同步），T_res 0.45~0.58s。kick 延迟
+     300ms/6s 交替（"会话过新"假设）无差异——**排除脚本选错会话、排除"会话过新"**。
+  2. **多会话受控变体（0/4，异常 100% 复现）**：每轮 4 次登录（同一 KC 实例、同一用户）再
+     动作 A：**每轮只到达 1/4 个 BC**（jti=1、1/4 撤销，被投递的会话随机），其余 3 个会话
+     130 秒内 BC 永不到达、站点会话保持活。4 轮 × 4 会话 = 16 个会话仅 4 个 BC 投递。
+  3. **动作 B 对照（4/4 PASS）**：`DELETE /admin/realms/sasu/sessions/{sid}` 定向撤销单个
+     会话，BC 全部 +0.06~0.08s 到达并秒删。
+  - **判定：Keycloak 26.0.7 dev/H2 的动作 A（users/{id}/logout）在一个用户存在多个用户
+    会话时，backchannel logout 只对其中一个 client session 投递，其余丢失且无重试**。
+    脚本选会话无误、站点处理无误（token 到达即秒删、全程 0 次拒绝）。与站点 e2e
+    18/19/20 的异常签名完全一致（kick 后 +0.2s 恰有一个"已撤销会话"的 BC 到达）。
+  - **对 Phase 1 的影响**：站点 L3 在"同一用户多会话 + 动作 A"场景未闭环，属 **Keycloak
+    侧缺陷/限制**（版本 26.0.7、dev 模式、H2）；**prod 模式复核为上线前必做**，并建议
+    prod 验收重点测"同一用户 2+ 会话 + 动作 A"。缓解选项（不在本轮实现）：站点侧已有
+    本地 sid 清单，可改为逐会话调用 `DELETE /sessions/{sid}`（动作 B 路径已证可靠）。
+  - 复现步骤：`scripts/e2e-bc-minimal.ts`（`E2E_SESSIONS_PER_ROUND=1/4`，独立库 sasu_bc，
+    KEYCLOAK_HOME 指私有发行包，KC 8092 + API 3002）；证据 `/d/sasu-tmp/bc-minimal-run3.log`
+    （10/10）与 `/d/sasu-tmp/bc-multi-run.log`（0/4 + 4/4 B 探针）。
+  - 脚本改进（本轮随附）：站点 e2e Keycloak 端口参数化（默认 8092）、站点 API 地址参数化
+    （`E2E_SITE_URL`）、端口占用守卫 + realm canary、`--log=file` 服务端日志直写、admin
+    密码重置为种子值（共享 sasu_dev 的 admin 口令会被 break-glass 首登改密漂移）。
 - 真实浏览器（Playwright，场景隔离上下文）16 场景全过；动作 A 踢人
   **T_res（HTTP）=0.78 秒、T_res（DB）=0.593 秒**，`sso_logout_jtis` 落回执
   （T0+0.595s）——L3 backchannel 在真实 KC→站点链路首次实测通过。
