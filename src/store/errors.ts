@@ -15,6 +15,12 @@ export function translateDbError(error: unknown): never {
     if (constraint.includes("external_identity_four_tuple_uq")) {
       throw new AppError("EXTERNAL_IDENTITY_IN_USE", 409, "该外部身份已绑定其他账号");
     }
+    if (constraint.includes("phone_change_pending_uq")) {
+      throw new AppError("PHONE_CHANGE_PENDING", 409, "已有待审批的换号申请");
+    }
+    if (constraint.includes("claim_code_batch_person_uq")) {
+      throw new AppError("CLAIM_CODE_CONFLICT", 409, "该账号在本批次已有认领码");
+    }
     throw new AppError("DUPLICATE", 409, "数据重复");
   }
   if (code === "23514" || code === "23503") {

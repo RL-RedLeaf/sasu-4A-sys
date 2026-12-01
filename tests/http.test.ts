@@ -21,6 +21,8 @@ before(async () => {
       config: h.config,
       databaseRole: h.config.databaseRole,
     }),
+    claimBatches: h.claimBatches,
+    phoneChanges: h.phoneChanges,
     verifier: h.verifier,
     db: h.guarded,
   });

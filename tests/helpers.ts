@@ -6,6 +6,8 @@ import { loadConfig, type AppConfig } from "../src/config.ts";
 import { RateLimiter } from "../src/service/rateLimiter.ts";
 import { IdentityDirectory } from "../src/service/identityDirectory.ts";
 import { LogoutService } from "../src/service/logoutService.ts";
+import { ClaimBatchService } from "../src/service/claimBatchService.ts";
+import { PhoneChangeService } from "../src/service/phoneChangeService.ts";
 import { KeycloakTokenVerifier } from "../src/keycloak/tokenVerifier.ts";
 import type { KeycloakSessionAdmin } from "../src/keycloak/adminClient.ts";
 import type { PersonaType } from "../src/domain/persona.ts";
@@ -25,6 +27,8 @@ export interface TestHarness {
   config: AppConfig;
   directory: IdentityDirectory;
   logout: LogoutService;
+  claimBatches: ClaimBatchService;
+  phoneChanges: PhoneChangeService;
   verifier: KeycloakTokenVerifier;
   keycloakAdmin: TestKeycloakAdmin;
   keycloak: TestKeycloak;
@@ -96,6 +100,8 @@ export async function harness(overrides: Partial<AppConfig> = {}): Promise<TestH
     config,
     directory,
     logout,
+    claimBatches: new ClaimBatchService({ db: guarded, config }),
+    phoneChanges: new PhoneChangeService({ db: guarded, config }),
     verifier,
     keycloakAdmin,
     keycloak,

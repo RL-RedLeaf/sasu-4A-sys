@@ -5,6 +5,8 @@ import { RateLimiter } from "./service/rateLimiter.ts";
 import { IdentityDirectory } from "./service/identityDirectory.ts";
 import { LogoutService } from "./service/logoutService.ts";
 import { LoginTicketService } from "./service/loginTicketService.ts";
+import { ClaimBatchService } from "./service/claimBatchService.ts";
+import { PhoneChangeService } from "./service/phoneChangeService.ts";
 import { buildApp } from "./http/appFactory.ts";
 import { ExternalIdentityDirectory } from "./service/externalIdentityDirectory.ts";
 import { DingtalkAppTokenClient } from "./broker/connectors/dingtalk/tokenClient.ts";
@@ -66,11 +68,15 @@ const loginTickets = new LoginTicketService({
   config,
   databaseRole: config.databaseRole,
 });
+const claimBatches = new ClaimBatchService({ db, config });
+const phoneChanges = new PhoneChangeService({ db, config });
 const app = buildApp({
   config,
   directory,
   logout,
   loginTickets,
+  claimBatches,
+  phoneChanges,
   verifier,
   db,
   ...(config.dingtalkEnabled

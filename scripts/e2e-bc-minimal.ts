@@ -380,6 +380,8 @@ async function main(): Promise<void> {
       directory: h.directory,
       logout: h.logout,
       loginTickets,
+      claimBatches: h.claimBatches,
+      phoneChanges: h.phoneChanges,
       verifier: h.verifier,
       db: h.guarded,
     });

@@ -4,7 +4,7 @@
 
 Phase 1 第一批代码已落地（2026-11-20），并完成 Keycloak 方向重构：**Keycloak 是唯一会话权威，broker 不签发 token、不维护第二套 session**。当前可运行的是 Node/TypeScript 目录与策略层，以及 Keycloak 26.x SPI（`keycloak-spi/`）。Keycloak 26.0.7 已用临时 H2 联调；钉钉 connector 已实现（扫码/免登/事件，state 已 PostgreSQL 持久化，扫码/免登已接一次性票证，钉钉外部调用全部 mock，**未真实联调**，见 `docs/钉钉联调记录.md`）；CAS / 微信真实运行时**尚未联调**，不要假设它们已存在。
 
-- 目录：`migrations/` 是六段 SQL（建表 / Keycloak 会话镜像与登出任务 / 强制约束 / connector state / 一次性登录票证 / 租户范围唯一键与预留表注释）；`src/` 是 broker 的目录、策略与 Keycloak token 验签层（Node 20+，TypeScript 无转译运行）；`keycloak-spi/` 是 Keycloak 26.x 扩展；`tests/` 用 PGlite 跑真实 Postgres 语义（RLS、`SET ROLE`、触发器都生效），不依赖 Docker。
+- 目录：`migrations/` 是八段 SQL（建表 / Keycloak 会话镜像与登出任务 / 强制约束 / connector state / 一次性登录票证 / 租户范围唯一键与预留表注释 / 认领码批次约束 / 手机号换绑）；`src/` 是 broker 的目录、策略与 Keycloak token 验签层（Node 20+，TypeScript 无转译运行）；`keycloak-spi/` 是 Keycloak 26.x 扩展；`tests/` 用 PGlite 跑真实 Postgres 语义（RLS、`SET ROLE`、触发器都生效），不依赖 Docker。
 - 已验证：`npm run typecheck`、`npm test`（71 条全过）、`npm run build`；`keycloak-spi` 已用 JDK 17 + Gradle 8.11.1 执行 `compileJava` / `jar` 通过，产出 `keycloak-spi/build/libs/sasu-keycloak-spi-0.1.0.jar`。Keycloak 26.0.7 已实测教师密码登录、家长登录、认领码一次性、身份/孩子切换、refresh token 重签、CORS 和 Admin 会话终止；**票证登录 E2E 已跑（含无票登录回退与 persona 选择）**，命令 `npm run e2e:ticket`，矩阵见 `docs/Keycloak联调记录.md` §2.1。
 - **JDK 17 与 Gradle 8.11.1 在本机可用，但都不在 PATH 上**（`where.exe java` 只看到 Oracle JRE 1.8，别被它骗了）。实测可用路径：
   - JDK 17：`C:\Users\guyuh\AppData\Roaming\.minecraft\runtime\java-runtime-gamma-snapshot`（Microsoft OpenJDK 17.0.8，含 `javac`）
@@ -50,10 +50,12 @@ $env:GRADLE_USER_HOME="$env:TEMP\sasu-gradle-home"
 | `migrations/0004_auth_state.sql` | OAuth `state` / `authCode` 持久化（哈希 + 单次使用 + 独立内部 RLS） |
 | `migrations/0005_login_ticket.sql` | 一次性登录票证（哈希 + 60 秒 TTL + 原子兑换函数） |
 | `migrations/0006_schema_hardening.sql` | 唯一键纳入 `tenant_id`（`external_identity` 四位组、`app_registry` 主键）+ `session`/`logout_target`/`app_registry` 标注为"无写入路径的预留表" |
+| `migrations/0007_claim_batch.sql` | 同一人在同一批次只能有一个 `issued` 码（部分唯一索引）+ 批次检索索引 |
+| `migrations/0008_phone_change.sql` | `phone_change`：换号申请与历史（只存 hash + 脱敏串，一人同时只能一条 pending） |
 | `src/domain/` | UUIDv7、手机号归一与 HMAC、认领码、密码策略；**纯函数，无 IO** |
 | `src/store/db.ts` | `withTenant()` + `GuardedDatabase`：所有查询必须带租户，事务内自动 `SET LOCAL ROLE sasu_app` |
 | `src/keycloak/` | `tokenVerifier`（Keycloak JWKS + RS256 + claims）与 `adminClient`（Admin API 终止会话） |
-| `src/service/` | `identityDirectory`（目录、认领码、密码校验、persona/孩子策略）、`loginTicketService`（一次性票证）、`logoutService`（委托 Keycloak）、审计、限流 |
+| `src/service/` | `identityDirectory`（目录、认领码、密码校验、persona/孩子策略）、`claimBatchService`（按班级生成 + 一次性导出 CSV + 整批作废）、`phoneChangeService`（换号申请与管理员核验）、`loginTicketService`（一次性票证）、`logoutService`（委托 Keycloak）、审计、限流 |
 | `src/http/appFactory.ts` | 公开路由只接受 Keycloak bearer token；`/internal/keycloak/*` 需要 `X-Sasu-Internal-Token`，token 不放 URL |
 | `src/broker/connectors/` | 身份源 connector 接口与实现（`dingtalk/` 首个，`wechat/` 延后）；**只有这一层认识 `corpId`/`unionId`/`openid`**；`pgAuthStateStore` 支持 `AUTH_STATE_STORE=pg`，生产默认 pg，`memoryAuthStateStore` 仅允许 dev/test |
 | `keycloak-spi/` | Keycloak 26.x UserStorageProvider、UserQueryProvider、登录/票证/persona authenticator、claims mapper、realm switch endpoint；只做 SPI，不 fork Keycloak |
@@ -74,7 +76,7 @@ $env:GRADLE_USER_HOME="$env:TEMP\sasu-gradle-home"
 >
 > **没有为本轮改动安装 JDK/Gradle。** Java 构建只用了本文件声明的 Minecraft JDK 17 和 `D:\gradle-8.11.1`；Keycloak 26.0.7 只用了官方发行包解压到 `%TEMP%`，未下载或安装 Docker。
 
-**改代码时的七个坑**（已经踩过或已验证的边界，别重犯）：
+**改代码时的八个坑**（已经踩过或已验证的边界，别重犯）：
 
 1. `GuardedDatabase` 在事务里复用同一个连接；**不要**在 `withTenant()` 外直接调 `db.query()`，会抛 `no tenant scope`——这是故意的，防止漏写 `where tenant_id`。
 2. **不要在 broker 里重新长出 session/revocation 第二权威**。Keycloak 的 RS256 token 只能验签；L5 已签发 token 的残留上限就是 access TTL（≤300 秒），旧 token 不可能被 broker 用本地表"秒撤"。身份/孩子切换必须写回 Keycloak 会话 notes 并重签 token，或结束 Keycloak 会话后重新认证。
@@ -85,6 +87,8 @@ $env:GRADLE_USER_HOME="$env:TEMP\sasu-gradle-home"
 6. **票证 E2E 的 Cookie 罐必须按场景隔离**。同一 Cookie 罐先后登录不同人时，Keycloak 会复用已建立的会话，票证可能直接发 code 而跳过 persona 页；每个场景都要新建 Cookie 罐，提交 persona 后还要走完重定向再断言 token。
 
 7. **`session` / `logout_target` / `app_registry` 三张表只有 schema，没有写入路径**（`0006` 已用 `comment on table` 标注）。别被文档里的"sid 只读镜像""逐应用残留秒数"误导成"已经在跑"：写 `session` 需要 Keycloak `EventListenerProvider`，逐应用 `logout_target` 需要 Phase 2 的登出编排器，两者都尚未实现。
+
+8. **认领码哈希的输入必须先去横线**。`generateClaimCode()` 返回的是展示格式 `XXXX-XXXX`，而 `claim()` 校验时用 `normalizeClaimCode()` 去掉横线。直接 `hashClaimCode(generateClaimCode())` 会让生成的码永远验不过（本轮踩过，被 `tests/claimBatch.test.ts` 抓到）。落库一律 `hashClaimCode(normalizeClaimCode(code))`。
 
 ## 需求与设计的权威来源（冲突时按此优先级）
 

@@ -8,6 +8,8 @@ import type { AppConfig } from "../config.ts";
 import type { IdentityDirectory } from "../service/identityDirectory.ts";
 import type { LogoutService } from "../service/logoutService.ts";
 import type { LoginTicketService } from "../service/loginTicketService.ts";
+import type { ClaimBatchService } from "../service/claimBatchService.ts";
+import type { PhoneChangeService } from "../service/phoneChangeService.ts";
 import type { KeycloakClaims, KeycloakTokenVerifier } from "../keycloak/tokenVerifier.ts";
 import type { GuardedDatabase } from "../store/db.ts";
 import { withTenant } from "../store/db.ts";
@@ -19,6 +21,8 @@ export interface AppDeps {
   directory: IdentityDirectory;
   logout: LogoutService;
   loginTickets: LoginTicketService;
+  claimBatches: ClaimBatchService;
+  phoneChanges: PhoneChangeService;
   verifier: KeycloakTokenVerifier;
   db: GuardedDatabase;
   /**
@@ -235,6 +239,97 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     });
   });
 
+  /**
+   * 认领码批次：生成即导出，明文只在这一个响应里出现一次。
+   *
+   * 管理端 RBAC 尚未建立（Phase 2 的角色系统），因此这里与其余 `/internal/keycloak/*`
+   * 同构：要求服务凭证，`actorPersonId` 由调用方声明并写入审计。不要把这个接口
+   * 直接暴露给浏览器——它能批量发放可接管账号的凭证。
+   */
+  app.post<{
+    Body: {
+      classScope?: string;
+      expiresInDays?: number;
+      actorPersonId?: string;
+      format?: "csv" | "json";
+    };
+  }>("/internal/keycloak/claim-batches", async (request, reply) => {
+    requireInternal(request);
+    const body = request.body ?? {};
+    if (!body.classScope || !body.actorPersonId) {
+      throw new AppError("BAD_REQUEST", 400, "classScope and actorPersonId are required");
+    }
+    const result = await deps.claimBatches.generate({
+      classScope: body.classScope,
+      expiresInDays: body.expiresInDays,
+      actorPersonId: body.actorPersonId,
+      meta: meta(request),
+    });
+    reply.header("cache-control", "no-store");
+    reply.header("x-sasu-batch-id", result.batchId);
+
+    if (body.format === "json") return result;
+
+    reply.header("content-type", "text/csv; charset=utf-8");
+    reply.header(
+      "content-disposition",
+      `attachment; filename="claim-batch-${result.batchId}.csv"`,
+    );
+    return reply.send(deps.claimBatches.toCsv(result));
+  });
+
+  app.post<{ Params: { batchId: string }; Body: { actorPersonId?: string } }>(
+    "/internal/keycloak/claim-batches/:batchId/revoke",
+    async (request) => {
+      requireInternal(request);
+      const actorPersonId = request.body?.actorPersonId;
+      if (!actorPersonId) throw new AppError("BAD_REQUEST", 400, "actorPersonId is required");
+      return deps.claimBatches.revoke({
+        batchId: request.params.batchId,
+        actorPersonId,
+        meta: meta(request),
+      });
+    },
+  );
+
+  app.get<{ Params: { batchId: string } }>(
+    "/internal/keycloak/claim-batches/:batchId",
+    async (request) => {
+      requireInternal(request);
+      return deps.claimBatches.describe(request.params.batchId);
+    },
+  );
+
+  app.post<{ Params: { changeId: string }; Body: { actorPersonId?: string; reason?: string } }>(
+    "/internal/keycloak/phone-changes/:changeId/approve",
+    async (request) => {
+      requireInternal(request);
+      const actorPersonId = request.body?.actorPersonId;
+      if (!actorPersonId) throw new AppError("BAD_REQUEST", 400, "actorPersonId is required");
+      return deps.phoneChanges.approve({
+        changeId: request.params.changeId,
+        actorPersonId,
+        reason: request.body?.reason ?? null,
+        meta: meta(request),
+      });
+    },
+  );
+
+  app.post<{ Params: { changeId: string }; Body: { actorPersonId?: string; reason?: string } }>(
+    "/internal/keycloak/phone-changes/:changeId/reject",
+    async (request) => {
+      requireInternal(request);
+      const actorPersonId = request.body?.actorPersonId;
+      if (!actorPersonId) throw new AppError("BAD_REQUEST", 400, "actorPersonId is required");
+      return deps.phoneChanges.reject({
+        changeId: request.params.changeId,
+        actorPersonId,
+        reason: request.body?.reason ?? null,
+        meta: meta(request),
+      });
+    },
+  );
+
   app.post("/auth/logout", async (request) => {
     return deps.logout.logout({ token: bearer(request), meta: meta(request) });
   });
@@ -260,6 +355,26 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       personaId: claims.persona_id,
       currentStudentId: claims.current_student_id,
     });
+  });
+
+  /**
+   * 换绑手机号：用户自助发起，管理员在后台核验后生效（本期无短信）。
+   * personId 只来自 token，不接受请求体传入。
+   */
+  app.post<{ Body: { newPhone?: string } }>("/me/phone-change", async (request, reply) => {
+    const claims = await withAuth(request, reply);
+    const newPhone = request.body?.newPhone;
+    if (!newPhone) throw new AppError("BAD_REQUEST", 400, "newPhone is required");
+    return deps.phoneChanges.request({
+      personId: claims.sub,
+      newPhone,
+      meta: meta(request),
+    });
+  });
+
+  app.get("/me/phone-change", async (request, reply) => {
+    const claims = await withAuth(request, reply);
+    return { pending: await deps.phoneChanges.pendingFor(claims.sub) };
   });
 
   /**
