@@ -85,7 +85,7 @@ Phase 0 出口清单确认后进入 **Phase 1 编码**，技术验证并入 Phas
 
 | 路径 | 内容 |
 |---|---|
-| `migrations/` | 五段 SQL：账号模型、Keycloak 会话镜像与登出任务、RLS 与审计强制约束、connector state 持久化、一次性登录票证；用 `npm run db:migrate` 执行 |
+| `migrations/` | 六段 SQL：账号模型、Keycloak 会话镜像与登出任务、RLS 与审计强制约束、connector state 持久化、一次性登录票证、租户范围唯一键与预留表注释；用 `npm run db:migrate` 执行 |
 | `src/domain/` | UUIDv7、手机号归一与 `phone_hash`、认领码、密码策略（纯函数） |
 | `src/store/` | 租户强制的数据访问层；应用角色 `sasu_app` 受 RLS 约束 |
 | `src/keycloak/` | Keycloak JWKS/RS256 验签、Admin API 会话终止；**没有任何本地签名密钥** |
