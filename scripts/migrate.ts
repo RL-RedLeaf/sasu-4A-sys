@@ -40,5 +40,36 @@ await db.query(
   [DEMO_TENANT_ID, process.env.TENANT_CODE ?? "sasu", process.env.TENANT_NAME ?? "SASU"],
 );
 
+/**
+ * 迁移里的 sasu_app 口令是占位值，必须在这里覆盖成真实口令。
+ * 生产环境缺少 SASU_APP_DB_PASSWORD 时直接失败——宁可迁移不通过，
+ * 也不要让应用角色带着一个写死在仓库里的口令上线。
+ */
+const appRolePassword = process.env.SASU_APP_DB_PASSWORD?.trim() ?? "";
+if (appRolePassword) {
+  if (appRolePassword.length < 16) {
+    throw new Error("SASU_APP_DB_PASSWORD must be at least 16 characters");
+  }
+  // DDL 不支持参数占位符，用 PostgreSQL 自己的 quote_literal 转义，避免手工拼接。
+  const quoted = await db.query<{ literal: string }>(
+    "select quote_literal($1) as literal",
+    [appRolePassword],
+  );
+  const literal = quoted[0]?.literal;
+  if (!literal) throw new Error("failed to quote SASU_APP_DB_PASSWORD");
+  await db.query(`alter role sasu_app password ${literal}`);
+  console.log("rotated password for role sasu_app");
+} else if (process.env.NODE_ENV === "production") {
+  throw new Error(
+    "SASU_APP_DB_PASSWORD is required in production: " +
+      "the sasu_app role would otherwise keep the placeholder password from migrations/0003",
+  );
+} else {
+  console.warn(
+    "WARN  SASU_APP_DB_PASSWORD is not set; role sasu_app keeps the placeholder password " +
+      "(development only — never deploy this to production)",
+  );
+}
+
 await db.close();
 console.log("migrations done");

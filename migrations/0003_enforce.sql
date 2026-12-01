@@ -6,7 +6,11 @@
 
 -- sasu_app 是应用连接角色（需要 LOGIN）；它是每张表的 RLS 适用对象。
 -- sasu_owner 是迁移/建表角色，两者必须分开，否则应用连接天然绕过 RLS。
-create role sasu_app login password 'change-me-in-migration';
+--
+-- 这里的口令是**占位值**，不是可用凭据：迁移只跑一次，若把它带进生产，
+-- 等于给所有 RLS 保护开了一个公开入口。真实口令由 `npm run db:migrate`
+-- 从 SASU_APP_DB_PASSWORD 读取后 `ALTER ROLE` 覆盖（生产未设置时迁移直接失败）。
+create role sasu_app login password 'placeholder-rotate-via-db-migrate';
 create role sasu_owner nologin;
 
 -- 审计日志只追加：任何人都不能改历史，删行会直接报错。

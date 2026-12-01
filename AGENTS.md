@@ -28,7 +28,7 @@ npm run typecheck    # tsc --noEmit
 npm test             # node --import tsx --test tests/*.test.ts（含 PGlite 集成测试）
 npm run build        # 输出 dist/
 npm run dev          # 起 HTTP 服务（需要真实 Postgres，见下）
-npm run db:migrate   # 以 owner 身份跑 migrations/，再插入默认租户
+npm run db:migrate   # 以 owner 身份跑 migrations/，插入默认租户，并用 SASU_APP_DB_PASSWORD 覆盖 sasu_app 口令
 
 $env:JAVA_HOME='C:\Users\guyuh\AppData\Roaming\.minecraft\runtime\java-runtime-gamma-snapshot'
 $env:GRADLE_USER_HOME="$env:TEMP\sasu-gradle-home"
@@ -38,7 +38,7 @@ $env:GRADLE_USER_HOME="$env:TEMP\sasu-gradle-home"
 & '<KEYCLOAK_HOME>\bin\kc.bat' import --file keycloak/realm/sasu-realm.json --optimized
 ```
 
-`npm test` 不需要数据库，也不需要网络：PGlite 在进程内起一个真实 Postgres。`npm run dev` / `db:migrate` 才需要 `DATABASE_URL`（应用角色）与 `MIGRATION_DATABASE_URL`（owner）。
+`npm test` 不需要数据库，也不需要网络：PGlite 在进程内起一个真实 Postgres。`npm run dev` / `db:migrate` 才需要 `DATABASE_URL`（应用角色）与 `MIGRATION_DATABASE_URL`（owner）。生产跑 `db:migrate` 还必须设 `SASU_APP_DB_PASSWORD`（≥16 位）：迁移里的 `sasu_app` 口令是占位值，缺这个变量会直接失败，避免占位口令进生产。
 
 ## 代码地图（照着改，不要另起一套）
 
