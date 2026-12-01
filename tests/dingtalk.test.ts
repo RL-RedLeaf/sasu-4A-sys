@@ -118,6 +118,7 @@ before(async () => {
         stream: dingtalkStreamEvents,
         keycloakLoginUrl: h.config.keycloakLoginUrl,
         loginTickets,
+        eventInternalToken: h.config.internalApiToken,
       }),
     ],
   });
@@ -340,6 +341,7 @@ test("钉钉 Stream 事件按 EventId 幂等，离职只禁用不删除", async 
   const first = await app.inject({
     method: "POST",
     url: "/callback/dingtalk/stream",
+    headers: { "x-sasu-internal-token": h.config.internalApiToken },
     payload: body,
   });
   assert.equal(first.statusCode, 200);
@@ -348,6 +350,7 @@ test("钉钉 Stream 事件按 EventId 幂等，离职只禁用不删除", async 
   const second = await app.inject({
     method: "POST",
     url: "/callback/dingtalk/stream",
+    headers: { "x-sasu-internal-token": h.config.internalApiToken },
     payload: body,
   });
   assert.equal(second.statusCode, 200);
@@ -361,4 +364,42 @@ test("钉钉 Stream 事件按 EventId 幂等，离职只禁用不删除", async 
   );
   const personRow = person.rows[0] as { status: string } | undefined;
   assert.equal(personRow?.status, "disabled");
+});
+
+test("钉钉 Stream 回调必须带服务凭证：伪造离职事件不得落库、不得禁用账号", async () => {
+  const forged = {
+    eventId: "event-forged",
+    corpId: "corp-a",
+    eventType: "user_leave_org",
+    userId: "user-teacher",
+    version: 1,
+  };
+
+  const denied = await app.inject({
+    method: "POST",
+    url: "/callback/dingtalk/stream",
+    payload: forged,
+  });
+  assert.equal(denied.statusCode, 401);
+  assert.equal(denied.json().code, "DINGTALK_EVENT_UNAUTHENTICATED");
+
+  const wrongToken = await app.inject({
+    method: "POST",
+    url: "/callback/dingtalk/stream",
+    headers: { "x-sasu-internal-token": "not-the-internal-token-0123456789" },
+    payload: forged,
+  });
+  assert.equal(wrongToken.statusCode, 401);
+
+  const raw = await h.raw.raw();
+  const events = await raw.query("select 1 from dingtalk_event where event_id = 'event-forged'");
+  assert.equal(events.rows.length, 0, "未认证事件不得写入去重表");
+
+  const accepted = await app.inject({
+    method: "POST",
+    url: "/callback/dingtalk/stream",
+    headers: { "x-sasu-internal-token": h.config.internalApiToken },
+    payload: { ...forged, eventId: "event-authenticated" },
+  });
+  assert.equal(accepted.statusCode, 200);
 });

@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { AppError } from "../../../domain/errors.ts";
 import type { ConnectorRouteRegistrar } from "../connector.ts";
@@ -12,6 +13,42 @@ export interface DingtalkRouteHandlers {
   stream?: DingtalkStreamEventService;
   keycloakLoginUrl?: string;
   loginTickets?: Pick<LoginTicketService, "issue">;
+  /**
+   * 事件回调的服务间凭证。
+   *
+   * Stream 事件由本服务自己的订阅进程（未来引入的 WebSocket 客户端）转发，
+   * 浏览器和外部网络不应直接调用该端点。缺省时不放行，而不是默认开放。
+   */
+  eventInternalToken?: string;
+}
+
+/**
+ * 事件回调的调用方认证。
+ *
+ * 只校验 corpId 是不够的：corpId 在校内属于半公开信息，任何人都能伪造一条
+ * `user_leave_org` 把账号置为 disabled。若将来改用钉钉 HTTP 推送（而非本服务
+ * 主动订阅），钉钉无法携带自定义请求头，那时必须换成钉钉签名校验，
+ * 不能沿用这里的共享凭证。
+ */
+function requireEventCredential(request: FastifyRequest, expected: string | undefined): void {
+  if (!expected) {
+    throw new AppError(
+      "DINGTALK_EVENT_UNAUTHENTICATED",
+      503,
+      "钉钉事件回调未配置服务凭证",
+    );
+  }
+  const provided = request.headers["x-sasu-internal-token"];
+  if (typeof provided !== "string" || !safeEqual(provided, expected)) {
+    throw new AppError("DINGTALK_EVENT_UNAUTHENTICATED", 401, "无权调用该接口");
+  }
+}
+
+function safeEqual(left: string, right: string): boolean {
+  const a = Buffer.from(left, "utf8");
+  const b = Buffer.from(right, "utf8");
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
 }
 
 const disabled = (): AppError =>
@@ -118,6 +155,7 @@ export function createDingtalkRouteRegistrar(handlers: DingtalkRouteHandlers): C
             version?: number;
           };
         }>("/callback/dingtalk/stream", async (request) => {
+          requireEventCredential(request, handlers.eventInternalToken);
           const body = request.body ?? {};
           if (!body.eventId || !body.corpId || !body.eventType) {
             throw new AppError("BAD_REQUEST", 400, "eventId, corpId and eventType are required");

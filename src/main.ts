@@ -121,6 +121,7 @@ const app = buildApp({
               stream: dingtalkStreamEvents,
                   keycloakLoginUrl: config.keycloakLoginUrl,
                   loginTickets,
+                  eventInternalToken: config.internalApiToken,
             }),
           ],
         };

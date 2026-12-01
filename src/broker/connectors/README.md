@@ -20,6 +20,9 @@
 - 工作台免登 `/auth/dingtalk/freeLogin`（服务端配置 corpId，不信任前端参数）；
 - 扫码/免登解析成功后签发 60 秒一次性登录票证（`loginTicket`，可附 `redirectTo`）；
 - 事件处理 `/callback/dingtalk/stream`（按 EventId 幂等；离职/删除仅置 disabled，不物理删除）；
+  **必须带 `X-Sasu-Internal-Token`**（与 broker 内部接口同一凭证）：只校验 `corpId` 不够，
+  该值在校内半公开，伪造一条 `user_leave_org` 即可禁用账号；未配置凭证时端点返回 503（fail closed），
+  不默认开放；
 - 应用 token 按 clientId 分桶缓存，到期前 5 分钟刷新；
 - `unionId` → `userId` → `person_id` 的解析只发生在 `dingtalk/identityResolver.ts`，核心目录只接收 `external_identity` 四位组。
 
