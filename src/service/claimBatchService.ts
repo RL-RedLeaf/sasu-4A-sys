@@ -58,6 +58,25 @@ const MAX_EXPIRES_DAYS = 365;
 const HASH_CONCURRENCY = 8;
 
 /**
+ * `guardian_relation.relation_code` 是自由文本（导入层可能给英文代码），
+ * 但清单是给班主任和家长看的，已知代码转中文，未知原样保留不丢信息。
+ */
+const RELATION_LABELS: Record<string, string> = {
+  father: "爸爸",
+  mother: "妈妈",
+  grandfather: "爷爷",
+  grandmother: "奶奶",
+  maternal_grandfather: "外公",
+  maternal_grandmother: "外婆",
+  guardian: "监护人",
+  other: "其他",
+};
+
+function relationLabel(code: string): string {
+  return RELATION_LABELS[code] ?? code;
+}
+
+/**
  * 认领码批次：按班级生成、一次性导出、整批作废。
  *
  * 设计约束（docs/登录与账号设计.md §5.4–5.5）：
@@ -161,7 +180,7 @@ export class ClaimBatchService {
               personId: item.row.person_id,
               classLabels: item.row.class_labels ?? [],
               studentNames: item.row.student_names ?? [],
-              relations: item.row.relations ?? [],
+              relations: (item.row.relations ?? []).map(relationLabel),
               phoneMasked: item.row.phone_masked ?? "",
               claimCode: formatClaimCode(item.code),
             })),
