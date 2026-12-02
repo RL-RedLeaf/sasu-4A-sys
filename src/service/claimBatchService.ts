@@ -22,9 +22,12 @@ export interface ClaimBatchRecipient {
   claimCode: string;
 }
 
+export type ClaimAudience = "guardian" | "student";
+
 export interface ClaimBatchResult {
   batchId: string;
   classScope: string;
+  audience: ClaimAudience;
   expiresAt: Date;
   recipients: ClaimBatchRecipient[];
   /** 已有未过期码、本次跳过的人数（避免一个人手上同时有两个可用码）。 */
@@ -34,6 +37,7 @@ export interface ClaimBatchResult {
 export interface ClaimBatchSummary {
   batchId: string;
   classScope: string | null;
+  audience: ClaimAudience;
   codeCount: number;
   createdAt: Date;
   expiresAt: Date;
@@ -98,10 +102,17 @@ export class ClaimBatchService {
     classScope: string;
     expiresInDays?: number;
     actorPersonId: string;
+    /** 发放对象：家长（默认）或学生本人。 */
+    audience?: ClaimAudience;
     meta: RequestMeta;
   }): Promise<ClaimBatchResult> {
     const classScope = input.classScope?.trim();
     if (!classScope) throw new AppError("BAD_REQUEST", 400, "classScope is required");
+
+    const audience: ClaimAudience = input.audience ?? "guardian";
+    if (audience !== "guardian" && audience !== "student") {
+      throw new AppError("BAD_REQUEST", 400, "audience must be guardian or student");
+    }
 
     const expiresInDays = input.expiresInDays ?? this.config.claimTtlDays;
     if (!Number.isInteger(expiresInDays) || expiresInDays < 1 || expiresInDays > MAX_EXPIRES_DAYS) {
@@ -115,7 +126,10 @@ export class ClaimBatchService {
     try {
       return await withTenant(this.config.tenantId, () =>
         this.db.transaction(async (tx) => {
-          const allRows = await this.findCandidates(tx, classScope);
+          const allRows =
+            audience === "student"
+              ? await this.findStudentCandidates(tx, classScope)
+              : await this.findGuardianCandidates(tx, classScope);
           const candidates = allRows.filter((row) => !row.has_active_code);
           const skippedExisting = allRows.length - candidates.length;
           if (candidates.length === 0) {
@@ -124,7 +138,9 @@ export class ClaimBatchService {
               400,
               allRows.length > 0
                 ? "该班级的家长都已持有未过期的认领码"
-                : "该班级没有可发放认领码的家长",
+                : audience === "student"
+                  ? "该班级没有已绑定本人手机号的学生"
+                  : "该班级没有可发放认领码的家长",
             );
           }
 
@@ -140,9 +156,17 @@ export class ClaimBatchService {
 
           await tx.query(
             `insert into claim_batch
-               (batch_id, tenant_id, class_scope, code_count, created_by, exported_at, expires_at)
-             values ($1, $2, $3, $4, $5, now(), $6)`,
-            [batchId, this.config.tenantId, classScope, hashed.length, input.actorPersonId, expiresAt],
+               (batch_id, tenant_id, class_scope, audience, code_count, created_by, exported_at, expires_at)
+             values ($1, $2, $3, $4, $5, $6, now(), $7)`,
+            [
+              batchId,
+              this.config.tenantId,
+              classScope,
+              audience,
+              hashed.length,
+              input.actorPersonId,
+              expiresAt,
+            ],
           );
 
           for (const item of hashed) {
@@ -164,6 +188,7 @@ export class ClaimBatchService {
             userAgent: input.meta.userAgent,
             detail: {
               classScope,
+              audience,
               codeCount: hashed.length,
               skippedExisting,
               expiresInDays,
@@ -174,13 +199,18 @@ export class ClaimBatchService {
           return {
             batchId,
             classScope,
+            audience,
             expiresAt,
             skippedExisting,
             recipients: hashed.map((item) => ({
               personId: item.row.person_id,
               classLabels: item.row.class_labels ?? [],
               studentNames: item.row.student_names ?? [],
-              relations: (item.row.relations ?? []).map(relationLabel),
+              // 学生批次没有"家长关系"，直接标"本人"
+              relations:
+                audience === "student"
+                  ? ["本人"]
+                  : (item.row.relations ?? []).map(relationLabel),
               phoneMasked: item.row.phone_masked ?? "",
               claimCode: formatClaimCode(item.code),
             })),
@@ -246,13 +276,14 @@ export class ClaimBatchService {
         const rows = await tx.query<{
           batch_id: string;
           class_scope: string | null;
+          audience: ClaimAudience;
           code_count: number;
           created_at: Date;
           expires_at: Date;
           exported_at: Date | null;
           revoked_at: Date | null;
         }>(
-          `select batch_id, class_scope, code_count, created_at, expires_at, exported_at, revoked_at
+          `select batch_id, class_scope, audience, code_count, created_at, expires_at, exported_at, revoked_at
              from claim_batch where batch_id = $1 and tenant_id = $2`,
           [batchId, this.config.tenantId],
         );
@@ -270,6 +301,7 @@ export class ClaimBatchService {
         return {
           batchId: batch.batch_id,
           classScope: batch.class_scope,
+          audience: batch.audience,
           codeCount: batch.code_count,
           createdAt: batch.created_at,
           expiresAt: batch.expires_at,
@@ -308,12 +340,12 @@ export class ClaimBatchService {
   }
 
   /**
-   * 目标人群：该班级下有有效监护关系、本人可登录（有手机号）的家长。
+   * 家长批次的目标人群：该班级下有有效监护关系、本人可登录（有手机号）的家长。
    *
    * `has_active_code` 标记「已经持有未过期 issued 码」的人，由调用方排除：
    * 不在这里过滤，是为了把「跳过几人」如实报给管理员，而不是静默少发。
    */
-  private async findCandidates(tx: Queryable, classScope: string): Promise<CandidateRow[]> {
+  private async findGuardianCandidates(tx: Queryable, classScope: string): Promise<CandidateRow[]> {
     return tx.query<CandidateRow>(
       `select p.person_id,
               p.phone_masked,
@@ -339,6 +371,46 @@ export class ClaimBatchService {
           and gr.status = 'active'
           and (gr.valid_to is null or gr.valid_to > now())
           and s.status = 'enrolled'
+          and cm.class_label = $2
+          and cm.valid_from <= current_date
+          and (cm.valid_to is null or cm.valid_to > current_date)
+          and p.status = 'active'
+          and p.phone_hash is not null
+        group by p.person_id, p.phone_masked
+        order by min(cm.class_label), min(s.display_name)`,
+      [this.config.tenantId, classScope],
+    );
+  }
+
+  /**
+   * 学生批次的目标人群：该班级在校、且**本人有手机号**的学生。
+   *
+   * 没有本人手机号的学生不在候选里——他们走 P2 的「家长号 + 后缀」派生登录名，
+   * 由家长批次的清单承载，不能在这里重复发码（一人一码）。
+   */
+  private async findStudentCandidates(tx: Queryable, classScope: string): Promise<CandidateRow[]> {
+    return tx.query<CandidateRow>(
+      `select p.person_id,
+              p.phone_masked,
+              array_agg(distinct cm.class_label) as class_labels,
+              array_agg(distinct s.display_name) as student_names,
+              array[]::text[] as relations,
+              bool_or(exists (
+                select 1 from claim_code cc
+                 where cc.tenant_id = $1
+                   and cc.person_id = p.person_id
+                   and cc.status = 'issued'
+                   and cc.expires_at > now())) as has_active_code
+         from student s
+         join persona pa on pa.persona_id = s.persona_id
+         join person p on p.person_id = pa.person_id
+         join class_membership cm on cm.student_id = s.student_id
+        where s.tenant_id = $1
+          and pa.tenant_id = $1
+          and p.tenant_id = $1
+          and cm.tenant_id = $1
+          and s.status = 'enrolled'
+          and pa.status = 'active'
           and cm.class_label = $2
           and cm.valid_from <= current_date
           and (cm.valid_to is null or cm.valid_to > current_date)

@@ -252,6 +252,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       expiresInDays?: number;
       actorPersonId?: string;
       format?: "csv" | "json";
+      /** guardian=家长（默认），student=学生本人。 */
+      audience?: "guardian" | "student";
     };
   }>("/internal/keycloak/claim-batches", async (request, reply) => {
     requireInternal(request);
@@ -263,6 +265,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       classScope: body.classScope,
       expiresInDays: body.expiresInDays,
       actorPersonId: body.actorPersonId,
+      audience: body.audience,
       meta: meta(request),
     });
     reply.header("cache-control", "no-store");

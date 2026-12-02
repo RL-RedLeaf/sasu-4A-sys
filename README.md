@@ -90,7 +90,7 @@ Phase 0 出口清单确认后进入 **Phase 1 编码**，技术验证并入 Phas
 | `src/domain/` | UUIDv7、手机号归一与 `phone_hash`、认领码、密码策略（纯函数） |
 | `src/store/` | 租户强制的数据访问层；应用角色 `sasu_app` 受 RLS 约束 |
 | `src/keycloak/` | Keycloak JWKS/RS256 验签、Admin API 会话终止；**没有任何本地签名密钥** |
-| `src/service/` | 身份目录、外部身份四元组解析、认领码与**认领码批次发放（生成即导出 CSV）**、密码校验、persona/孩子策略、一次性登录票证、**手机号换绑（申请 + 管理员核验）**、登出编排、审计、限流 |
+| `src/service/` | 身份目录、外部身份四元组解析、认领码与**认领码批次发放（生成即导出 CSV，可按家长或学生发）**、密码校验、persona/孩子策略、一次性登录票证、**手机号换绑（申请 + 管理员核验）**、登出编排、审计、限流 |
 | `src/http/` | Fastify 路由：`/me`、`/me/children`、受保护示例资源，以及供 Keycloak SPI 调用的 `/internal/keycloak/*`；来源路由一律由 connector 注册器挂载，本层不出现 `corpId` 等单一来源字段 |
 | `keycloak-spi/` | Keycloak 26.x 扩展：UserStorageProvider、一次性票证/登录/persona 选择 authenticator、claims mapper |
 | `keycloak/realm/` | 可导入的 `sasu` realm（认证流、`sasu-claims` scope、Admin service account）；敏感值用 `${SASU_*}` 占位符 |

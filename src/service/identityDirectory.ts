@@ -369,7 +369,15 @@ export class IdentityDirectory {
       return;
     }
     if (claims.active_persona === "student") {
-      if (claims.persona_id !== requestedStudentId) throw forbidden("FORBIDDEN_RESOURCE");
+      // claims.persona_id 是 persona 主键，requestedStudentId 是 student 主键，
+      // 两者是不同的 UUID，不能直接比较（v0.1 这里写成 persona_id !== studentId，
+      // 结果学生访问自己的数据也 403）。必须按 persona 反查 student_id。
+      const rows = await tx.query<{ student_id: string }>(
+        `select student_id from student
+          where persona_id = $1 and tenant_id = $2 and status = 'enrolled'`,
+        [claims.persona_id, claims.tenant_id],
+      );
+      if (rows[0]?.student_id !== requestedStudentId) throw forbidden("FORBIDDEN_RESOURCE");
       return;
     }
     // staff 访问学生数据由业务应用的授权系统决定，IdP 不替它放行或拒绝。

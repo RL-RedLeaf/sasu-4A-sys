@@ -14,6 +14,8 @@ export const PHONES = {
   parentOneKid: "13800000003",
   stranger: "13800000004",
   otherTenant: "13800000005",
+  /** 学生本人手机号：模拟"高中档"——有自己号的学生（child1）。 */
+  studentSelf: "13700000001",
 };
 
 export const CLAIM_CODES = {
@@ -36,6 +38,9 @@ export interface SeedResult {
     child2: string;
     child3: string;
     outsiderChild: string;
+    /** child1 的学生 person / persona：绑定学生本人手机号，可走独立账号登录。 */
+    studentPerson1: string;
+    studentPersona1: string;
     otherTenantPerson: string;
   };
 }
@@ -57,6 +62,9 @@ export async function seed(db: PGlite): Promise<SeedResult> {
     child2: uuidv7(),
     child3: uuidv7(),
     outsiderChild: uuidv7(),
+    // 在下面的学生循环里赋值（child1 有本人手机号）
+    studentPerson1: "",
+    studentPersona1: "",
     otherTenantPerson: uuidv7(),
   };
 
@@ -102,9 +110,19 @@ export async function seed(db: PGlite): Promise<SeedResult> {
   for (const [studentId, tenantId, name, classLabel] of students) {
     const personaId = uuidv7();
     const studentPerson = uuidv7();
+    // child1 绑定本人手机号，模拟"高中档"有号学生；其余学生保持无号（走 P2 派生）。
+    const selfPhone = studentId === ids.child1 ? PHONES.studentSelf : null;
     await db.query(
-      `insert into person (person_id, tenant_id, status) values ($1, $2, 'active')`,
-      [studentPerson, tenantId],
+      `insert into person
+         (person_id, tenant_id, phone_hash, phone_masked, phone_verified_at, status)
+       values ($1, $2, $3, $4, $5, 'active')`,
+      [
+        studentPerson,
+        tenantId,
+        selfPhone ? hashPhone(selfPhone, PEPPER) : null,
+        selfPhone ? `137****${selfPhone.slice(-4)}` : null,
+        selfPhone ? new Date() : null,
+      ],
     );
     await db.query(
       `insert into persona (persona_id, person_id, tenant_id, type) values ($1, $2, $3, 'student')`,
@@ -120,6 +138,10 @@ export async function seed(db: PGlite): Promise<SeedResult> {
        values ($1, $2, $3, $4, $5, current_date - 30)`,
       [uuidv7(), tenantId, studentId, classLabel, classLabel],
     );
+    if (studentId === ids.child1) {
+      ids.studentPerson1 = studentPerson;
+      ids.studentPersona1 = personaId;
+    }
   }
 
   const relations: Array<[string, string, string, string]> = [
