@@ -7,6 +7,7 @@ import { LogoutService } from "./service/logoutService.ts";
 import { LoginTicketService } from "./service/loginTicketService.ts";
 import { ClaimBatchService } from "./service/claimBatchService.ts";
 import { PhoneChangeService } from "./service/phoneChangeService.ts";
+import { StudentLoginService } from "./service/studentLoginService.ts";
 import { buildApp } from "./http/appFactory.ts";
 import { ExternalIdentityDirectory } from "./service/externalIdentityDirectory.ts";
 import { DingtalkAppTokenClient } from "./broker/connectors/dingtalk/tokenClient.ts";
@@ -69,7 +70,8 @@ const loginTickets = new LoginTicketService({
   databaseRole: config.databaseRole,
 });
 const claimBatches = new ClaimBatchService({ db, config });
-const phoneChanges = new PhoneChangeService({ db, config });
+const studentLogins = new StudentLoginService({ db, config });
+const phoneChanges = new PhoneChangeService({ db, config, studentLogins });
 const app = buildApp({
   config,
   directory,
@@ -77,6 +79,7 @@ const app = buildApp({
   loginTickets,
   claimBatches,
   phoneChanges,
+  studentLogins,
   verifier,
   db,
   ...(config.dingtalkEnabled

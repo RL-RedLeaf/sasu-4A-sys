@@ -3,10 +3,10 @@
   <#if section = "form">
     <form id="kc-sasu-login-form" action="${url.loginAction}" method="post">
       <h1>登录 SASU 统一身份认证</h1>
-      <p>首次登录：输入手机号、认领码，并设置自己的密码。<br>
+      <p>首次登录：输入手机号（或学校发的登录名）、认领码，并设置自己的密码。<br>
          已有密码：认领码留空，直接输入密码。</p>
 
-      <label for="username">手机号</label>
+      <label for="username">手机号 / 登录名</label>
       <input id="username" name="username" type="text" value="${username!''}"
              autocomplete="username" required autofocus>
 

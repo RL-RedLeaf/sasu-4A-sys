@@ -111,6 +111,7 @@ before(async () => {
     loginTickets,
     claimBatches: h.claimBatches,
     phoneChanges: h.phoneChanges,
+    studentLogins: h.studentLogins,
     verifier: h.verifier,
     db: h.guarded,
     connectors: [

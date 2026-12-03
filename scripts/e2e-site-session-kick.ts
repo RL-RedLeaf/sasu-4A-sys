@@ -291,6 +291,7 @@ async function main(): Promise<void> {
       loginTickets,
       claimBatches: h.claimBatches,
       phoneChanges: h.phoneChanges,
+      studentLogins: h.studentLogins,
       verifier: h.verifier,
       db: h.guarded,
     });

@@ -10,6 +10,7 @@ import type { LogoutService } from "../service/logoutService.ts";
 import type { LoginTicketService } from "../service/loginTicketService.ts";
 import type { ClaimBatchService } from "../service/claimBatchService.ts";
 import type { PhoneChangeService } from "../service/phoneChangeService.ts";
+import type { StudentLoginService } from "../service/studentLoginService.ts";
 import type { KeycloakClaims, KeycloakTokenVerifier } from "../keycloak/tokenVerifier.ts";
 import type { GuardedDatabase } from "../store/db.ts";
 import { withTenant } from "../store/db.ts";
@@ -23,6 +24,7 @@ export interface AppDeps {
   loginTickets: LoginTicketService;
   claimBatches: ClaimBatchService;
   phoneChanges: PhoneChangeService;
+  studentLogins: StudentLoginService;
   verifier: KeycloakTokenVerifier;
   db: GuardedDatabase;
   /**
@@ -328,6 +330,57 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         changeId: request.params.changeId,
         actorPersonId,
         reason: request.body?.reason ?? null,
+        meta: meta(request),
+      });
+    },
+  );
+
+  /**
+   * 给学生分配派生登录名（`家长号.序号`），用于没有本人手机号的学生。
+   *
+   * 与其余 `/internal/keycloak/*` 同构：需要服务凭证。`guardianPhone` 必须传
+   * 明文——派生名要在这一刻算出来，库里没有任何地方保存明文号。
+   */
+  app.post<{
+    Body: { studentId?: string; guardianPhone?: string; actorPersonId?: string };
+  }>("/internal/keycloak/student-logins/derive", async (request, reply) => {
+    requireInternal(request);
+    const body = request.body ?? {};
+    if (!body.studentId || !body.guardianPhone || !body.actorPersonId) {
+      throw new AppError(
+        "BAD_REQUEST",
+        400,
+        "studentId, guardianPhone and actorPersonId are required",
+      );
+    }
+    const result = await deps.studentLogins.derive({
+      studentId: body.studentId,
+      guardianPhone: body.guardianPhone,
+      actorPersonId: body.actorPersonId,
+      meta: meta(request),
+    });
+    // 明文登录名只在这一次响应里出现，禁止任何中间层缓存
+    reply.header("cache-control", "no-store");
+    return result;
+  });
+
+  /**
+   * 学生入口的登录名解析：输入家长手机号（可选学生姓名），返回可直接带进
+   * Keycloak 的登录名。
+   *
+   * **这是 broker 唯一的无鉴权公开端点**：它必须能在用户登录之前调用。
+   * 因此不返回 person_id / student_id / 班级，失败统一 404，并按
+   * 「手机号 + IP」双维度限流（口径与登录失败一致）。
+   */
+  app.post<{ Body: { phone?: string; studentName?: string | null } }>(
+    "/auth/resolve-student-login",
+    async (request, reply) => {
+      const body = request.body ?? {};
+      if (!body.phone) throw new AppError("BAD_REQUEST", 400, "phone is required");
+      reply.header("cache-control", "no-store");
+      return deps.studentLogins.resolve({
+        phone: body.phone,
+        studentName: body.studentName ?? null,
         meta: meta(request),
       });
     },

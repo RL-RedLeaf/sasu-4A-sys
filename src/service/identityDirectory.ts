@@ -3,7 +3,7 @@ import type { GuardedDatabase, Queryable } from "../store/db.ts";
 import { withTenant } from "../store/db.ts";
 import { translateDbError } from "../store/errors.ts";
 import { AppError, forbidden } from "../domain/errors.ts";
-import { hashPhone, maskPhone, normalizePhone } from "../domain/phone.ts";
+import { hashLogin, maskLogin, normalizeLogin } from "../domain/phone.ts";
 import { normalizeClaimCode, verifyClaimCode } from "../domain/claimCode.ts";
 import { assertPasswordPolicy, hashPassword, verifyPassword } from "../domain/password.ts";
 import type { PersonaRef, PersonaType } from "../domain/persona.ts";
@@ -85,16 +85,16 @@ export class IdentityDirectory {
     // 登录页则拿手机号查号。两条路径都不能把 person_id 当手机号做 HMAC。
     if (UUID.test(login)) return this.getPerson(login.toLowerCase());
 
-    let normalizedPhone: string;
+    let normalizedLogin;
     try {
-      normalizedPhone = normalizePhone(login);
+      normalizedLogin = normalizeLogin(login);
     } catch {
       return null;
     }
-    const phoneHash = hashPhone(normalizedPhone, this.config.phonePepper);
+    const loginHash = hashLogin(normalizedLogin.key, this.config.phonePepper);
     return withTenant(this.config.tenantId, () =>
       this.db.transaction(async (tx) => {
-        const person = await findPersonByPhoneHash(tx, this.config.tenantId, phoneHash);
+        const person = await findPersonByPhoneHash(tx, this.config.tenantId, loginHash);
         if (!person || person.status !== "active") return null;
         const personas = await listPersonas(tx, this.config.tenantId, person.person_id);
         return {
@@ -182,16 +182,16 @@ export class IdentityDirectory {
     password: string;
     meta: RequestMeta;
   }): Promise<PersonIdentity> {
-    const normalizedPhone = normalizePhone(input.phone);
-    const phoneHash = hashPhone(normalizedPhone, this.config.phonePepper);
-    this.assertNotThrottledPhone(phoneHash, input.meta.sourceIp);
+    const normalizedLogin = normalizeLogin(input.phone);
+    const loginHash = hashLogin(normalizedLogin.key, this.config.phonePepper);
+    this.assertNotThrottledPhone(loginHash, input.meta.sourceIp);
     assertPasswordPolicy(input.password);
     const code = normalizeClaimCode(input.claimCode);
 
     try {
       const identity = await withTenant(this.config.tenantId, () =>
         this.db.transaction(async (tx) => {
-          const person = await findPersonByPhoneHash(tx, this.config.tenantId, phoneHash);
+          const person = await findPersonByPhoneHash(tx, this.config.tenantId, loginHash);
           if (!person || person.status !== "active") {
             throw new AppError("CLAIM_REJECTED", 400, "手机号或认领码错误");
           }
@@ -236,7 +236,7 @@ export class IdentityDirectory {
             result: "allow",
             sourceIp: input.meta.sourceIp,
             userAgent: input.meta.userAgent,
-            detail: { batchId: claim.batch_id, phone: maskPhone(normalizedPhone) },
+            detail: { batchId: claim.batch_id, phone: maskLogin(normalizedLogin.key) },
           });
 
           return {
@@ -247,10 +247,10 @@ export class IdentityDirectory {
           };
         }),
       );
-      this.limiter.reset(`phone:${phoneHash}`);
+      this.limiter.reset(`phone:${loginHash}`);
       return identity;
     } catch (error) {
-      await this.recordClaimFailure(phoneHash, input.meta);
+      await this.recordClaimFailure(loginHash, input.meta);
       translateDbError(error);
     }
   }

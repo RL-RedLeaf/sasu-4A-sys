@@ -8,6 +8,7 @@ import { IdentityDirectory } from "../src/service/identityDirectory.ts";
 import { LogoutService } from "../src/service/logoutService.ts";
 import { ClaimBatchService } from "../src/service/claimBatchService.ts";
 import { PhoneChangeService } from "../src/service/phoneChangeService.ts";
+import { StudentLoginService } from "../src/service/studentLoginService.ts";
 import { KeycloakTokenVerifier } from "../src/keycloak/tokenVerifier.ts";
 import type { KeycloakSessionAdmin } from "../src/keycloak/adminClient.ts";
 import type { PersonaType } from "../src/domain/persona.ts";
@@ -29,6 +30,7 @@ export interface TestHarness {
   logout: LogoutService;
   claimBatches: ClaimBatchService;
   phoneChanges: PhoneChangeService;
+  studentLogins: StudentLoginService;
   verifier: KeycloakTokenVerifier;
   keycloakAdmin: TestKeycloakAdmin;
   keycloak: TestKeycloak;
@@ -94,6 +96,7 @@ export async function harness(overrides: Partial<AppConfig> = {}): Promise<TestH
     tenantId: config.tenantId,
     accessTokenTtlSeconds: config.accessTokenTtlSeconds,
   });
+  const studentLogins = new StudentLoginService({ db: guarded, config, limiter });
   return {
     raw,
     guarded,
@@ -101,7 +104,8 @@ export async function harness(overrides: Partial<AppConfig> = {}): Promise<TestH
     directory,
     logout,
     claimBatches: new ClaimBatchService({ db: guarded, config }),
-    phoneChanges: new PhoneChangeService({ db: guarded, config }),
+    studentLogins,
+    phoneChanges: new PhoneChangeService({ db: guarded, config, studentLogins }),
     verifier,
     keycloakAdmin,
     keycloak,

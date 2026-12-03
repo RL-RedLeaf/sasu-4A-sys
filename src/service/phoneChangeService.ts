@@ -6,6 +6,7 @@ import { AppError } from "../domain/errors.ts";
 import { hashPhone, maskPhone, normalizePhone } from "../domain/phone.ts";
 import { writeAudit } from "./auditStore.ts";
 import type { RequestMeta } from "./identityDirectory.ts";
+import type { PendingDerivedLogin, StudentLoginService } from "./studentLoginService.ts";
 
 export interface PhoneChangeRecord {
   changeId: string;
@@ -28,10 +29,17 @@ export interface PhoneChangeRecord {
 export class PhoneChangeService {
   private readonly db: GuardedDatabase;
   private readonly config: AppConfig;
+  private readonly studentLogins: StudentLoginService | null;
 
-  constructor(deps: { db: GuardedDatabase; config: AppConfig }) {
+  constructor(deps: {
+    db: GuardedDatabase;
+    config: AppConfig;
+    /** 有学生派生登录名时需要级联；未注入时换号不影响学生登录名。 */
+    studentLogins?: StudentLoginService;
+  }) {
     this.db = deps.db;
     this.config = deps.config;
+    this.studentLogins = deps.studentLogins ?? null;
   }
 
   async request(input: {
@@ -74,11 +82,17 @@ export class PhoneChangeService {
           }
 
           const changeId = newId();
+          // 换号会影响该家长名下 P2 学生的派生登录名（`家长号.序号`）。
+          // 这里用新号明文预计算好，审批通过时直接应用——系统任何地方都不存明文。
+          const pendingDerived = this.studentLogins
+            ? await this.studentLogins.previewDerivedLogins(tx, input.personId, normalized)
+            : [];
+
           const inserted = await tx.query<{ requested_at: Date }>(
             `insert into phone_change
                (change_id, tenant_id, person_id, old_phone_hash, old_phone_masked,
-                new_phone_hash, new_phone_masked, status, requested_ip)
-             values ($1, $2, $3, $4, $5, $6, $7, 'pending', $8)
+                new_phone_hash, new_phone_masked, status, requested_ip, pending_derived_logins)
+             values ($1, $2, $3, $4, $5, $6, $7, 'pending', $8, $9::jsonb)
              returning requested_at`,
             [
               changeId,
@@ -89,6 +103,7 @@ export class PhoneChangeService {
               newHash,
               newMasked,
               input.meta.sourceIp,
+              JSON.stringify(pendingDerived),
             ],
           );
 
@@ -133,11 +148,13 @@ export class PhoneChangeService {
             old_phone_masked: string | null;
             new_phone_hash: string;
             new_phone_masked: string;
+            pending_derived_logins: unknown;
           }>(
             `update phone_change
                 set status = 'approved', decided_by = $2, decided_at = now(), decision_reason = $3
               where change_id = $1 and tenant_id = $4 and status = 'pending'
-              returning person_id, old_phone_hash, old_phone_masked, new_phone_hash, new_phone_masked`,
+              returning person_id, old_phone_hash, old_phone_masked, new_phone_hash, new_phone_masked,
+                        pending_derived_logins`,
             [input.changeId, input.actorPersonId, input.reason ?? null, this.config.tenantId],
           );
           const change = claimed[0];
@@ -167,6 +184,14 @@ export class PhoneChangeService {
             [change.new_phone_hash, change.new_phone_masked, change.person_id, this.config.tenantId],
           );
 
+          // 级联：把申请时预计算的学生派生登录名应用到学生 person。
+          // 冲突（新号.序号 已被占用）会让唯一索引报错、整个事务回滚，换号失败。
+          const pendingDerived = parsePendingDerived(change.pending_derived_logins);
+          const cascaded =
+            this.studentLogins && pendingDerived.length > 0
+              ? await this.studentLogins.applyDerivedLogins(tx, pendingDerived)
+              : 0;
+
           await writeAudit(tx, this.config.tenantId, {
             actorPersonId: input.actorPersonId,
             action: "phone_change.approved",
@@ -179,6 +204,7 @@ export class PhoneChangeService {
               personId: change.person_id,
               oldPhone: change.old_phone_masked,
               newPhone: change.new_phone_masked,
+              cascadedStudentLogins: cascaded,
             },
           });
 
@@ -269,4 +295,22 @@ export class PhoneChangeService {
       `换号申请已处理（${row.status}）`,
     );
   }
+}
+
+/** jsonb 里存的是 [{personId, phoneHash, phoneMasked}]，逐条校验形状后再用。 */
+function parsePendingDerived(value: unknown): PendingDerivedLogin[] {
+  if (!Array.isArray(value)) return [];
+  const entries: PendingDerivedLogin[] = [];
+  for (const item of value) {
+    if (
+      item !== null &&
+      typeof item === "object" &&
+      typeof (item as PendingDerivedLogin).personId === "string" &&
+      typeof (item as PendingDerivedLogin).phoneHash === "string" &&
+      typeof (item as PendingDerivedLogin).phoneMasked === "string"
+    ) {
+      entries.push(item as PendingDerivedLogin);
+    }
+  }
+  return entries;
 }
